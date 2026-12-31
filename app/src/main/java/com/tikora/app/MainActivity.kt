@@ -1232,9 +1232,11 @@ private fun CameraRecordScreen(onClose: () -> Unit, onRecorded: (String) -> Unit
     var capture by remember { mutableStateOf<androidx.camera.video.VideoCapture<androidx.camera.video.Recorder>?>(null) }
     var recording by remember { mutableStateOf<androidx.camera.video.Recording?>(null) }
     var isRecording by remember { mutableStateOf(false) }
+    var isPaused by remember { mutableStateOf(false) }
+    var lensFacing by rememberSaveable { mutableStateOf(androidx.camera.core.CameraSelector.LENS_FACING_BACK) }
     val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
 
-    DisposableEffect(lifecycleOwner, granted) {
+    DisposableEffect(lifecycleOwner, granted, lensFacing) {
         val future = androidx.camera.lifecycle.ProcessCameraProvider.getInstance(context)
         val listener = Runnable {
             runCatching {
@@ -1253,7 +1255,9 @@ private fun CameraRecordScreen(onClose: () -> Unit, onRecorded: (String) -> Unit
                 provider.unbindAll()
                 provider.bindToLifecycle(
                     lifecycleOwner,
-                    androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA,
+                    androidx.camera.core.CameraSelector.Builder()
+                        .requireLensFacing(lensFacing)
+                        .build(),
                     preview,
                     videoCapture
                 )
@@ -1274,7 +1278,15 @@ private fun CameraRecordScreen(onClose: () -> Unit, onRecorded: (String) -> Unit
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             TextButton(onClick = onClose) { Text("Close", color = Color.White) }
-            Text(if (isRecording) "RECORDING" else "TIKORA CAMERA", color = if (isRecording) TikoraPink else Color.White, fontWeight = FontWeight.Bold)
+            Text(if (isRecording) if (isPaused) "PAUSED" else "RECORDING" else "TIKORA CAMERA", color = if (isRecording) TikoraPink else Color.White, fontWeight = FontWeight.Bold)
+            TextButton(
+                onClick = {
+                    lensFacing = if (lensFacing == androidx.camera.core.CameraSelector.LENS_FACING_BACK)
+                        androidx.camera.core.CameraSelector.LENS_FACING_FRONT
+                    else androidx.camera.core.CameraSelector.LENS_FACING_BACK
+                },
+                enabled = !isRecording
+            ) { Text("Flip", color = if (isRecording) Color.Gray else TikoraCyan) }
         }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(28.dp),
@@ -1284,8 +1296,19 @@ private fun CameraRecordScreen(onClose: () -> Unit, onRecorded: (String) -> Unit
             outputPath?.let { Text("Recording saved. Tap Done to use it.", color = TikoraCyan) }
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (isRecording) {
+                    OutlinedButton(
+                        onClick = {
+                            if (isPaused) {
+                                recording?.resume()
+                                isPaused = false
+                            } else {
+                                recording?.pause()
+                                isPaused = true
+                            }
+                        }
+                    ) { Text(if (isPaused) "Resume" else "Pause") }
                     Button(
-                        onClick = { recording?.stop(); recording = null; isRecording = false },
+                        onClick = { recording?.stop(); recording = null; isRecording = false; isPaused = false },
                         colors = ButtonDefaults.buttonColors(containerColor = TikoraPink)
                     ) { Text("Stop") }
                 } else {
@@ -1299,6 +1322,7 @@ private fun CameraRecordScreen(onClose: () -> Unit, onRecorded: (String) -> Unit
                                 .start(mainExecutor) { event ->
                                     if (event is androidx.camera.video.VideoRecordEvent.Finalize) {
                                         isRecording = false
+                                        isPaused = false
                                         if (!event.hasError()) outputPath = file.absolutePath
                                     }
                                 }
