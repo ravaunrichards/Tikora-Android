@@ -104,6 +104,7 @@ data class TikoraUiState(
     val creators: List<TikoraProfile> = emptyList(),
     val inboxPeerId: String = "",
     val messages: List<com.tikora.app.data.DirectMessage> = emptyList(),
+    val conversations: List<com.tikora.app.data.ChatSummary> = emptyList(),
     val commentsPostId: String? = null,
     val comments: List<TikoraComment> = emptyList(),
     val commentsLoading: Boolean = false,
@@ -328,13 +329,32 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun loadInbox() {
+        viewModelScope.launch {
+            runCatching { api.loadConversations() }
+                .onSuccess { rows -> mutableState.update { it.copy(conversations = rows) } }
+                .onFailure { fail(it) }
+        }
+    }
+
     fun openConversation(peerId: String) {
         val id = peerId.trim()
         if (id.isBlank()) return
         mutableState.update { it.copy(inboxPeerId = id, messages = emptyList()) }
         viewModelScope.launch {
+            runCatching { api.markConversationRead(id) }
             runCatching { api.loadDirectMessages(id) }
-                .onSuccess { messages -> mutableState.update { it.copy(messages = messages) } }
+                .onSuccess { messages ->
+                    mutableState.update { current ->
+                        current.copy(
+                            messages = messages,
+                            conversations = current.conversations.map {
+                                if (it.peerId == id) it.copy(unreadCount = 0) else it
+                            }
+                        )
+                    }
+                    loadInbox()
+                }
                 .onFailure { fail(it) }
         }
     }
@@ -346,6 +366,7 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.sendDirectMessage(peerId, text) }
                 .onSuccess { message ->
                     mutableState.update { it.copy(messages = it.messages + message, notice = "Message sent.") }
+                    loadInbox()
                 }
                 .onFailure { fail(it) }
         }
