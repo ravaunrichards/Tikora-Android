@@ -149,10 +149,24 @@ class TikoraApi(context: Context) {
                 ),
                 token = session.accessToken
             )
+            val repostedRows = executeArray(
+                "rest/v1/post_reposts", "GET",
+                query = mapOf(
+                    "select" to "post_id",
+                    "user_id" to "eq." + session.user.id,
+                    "post_id" to inFilter
+                ),
+                token = session.accessToken
+            )
             val liked = (0 until likedRows.length()).mapNotNull { likedRows.optJSONObject(it)?.optString("post_id") }.toSet()
             val bookmarked = (0 until bookmarkedRows.length()).mapNotNull { bookmarkedRows.optJSONObject(it)?.optString("post_id") }.toSet()
+            val reposted = (0 until repostedRows.length()).mapNotNull { repostedRows.optJSONObject(it)?.optString("post_id") }.toSet()
             posts.map { post ->
-                post.copy(viewerLiked = post.id in liked, viewerBookmarked = post.id in bookmarked)
+                post.copy(
+                    viewerLiked = post.id in liked,
+                    viewerBookmarked = post.id in bookmarked,
+                    viewerReposted = post.id in reposted
+                )
             }
         }
 
@@ -182,6 +196,60 @@ class TikoraApi(context: Context) {
                 payload = JSONObject().put("post_id", postId).put("user_id", session.user.id),
                 token = session.accessToken,
                 extraHeaders = mapOf("Prefer" to "return=minimal")
+            )
+        }
+    }
+
+    suspend fun toggleRepost(postId: String, currentlyReposted: Boolean) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val query = mapOf("post_id" to "eq.$postId", "user_id" to "eq." + session.user.id)
+        if (currentlyReposted) {
+            execute("rest/v1/post_reposts", "DELETE", query = query, token = session.accessToken)
+        } else {
+            execute(
+                "rest/v1/post_reposts", "POST",
+                payload = JSONObject().put("post_id", postId).put("user_id", session.user.id),
+                token = session.accessToken,
+                extraHeaders = mapOf("Prefer" to "return=minimal")
+            )
+        }
+    }
+
+    suspend fun loadComments(postId: String): List<TikoraComment> = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val rows = executeArray(
+            "rest/v1/comments", "GET",
+            query = mapOf(
+                "select" to "id,author_id,body,created_at",
+                "post_id" to "eq.$postId",
+                "order" to "created_at.asc",
+                "limit" to "100"
+            ),
+            token = session.accessToken
+        )
+        val raw = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+        if (raw.isEmpty()) return@withContext emptyList()
+        val authorIds = raw.map { it.optString("author_id") }.distinct()
+        val profiles = executeArray(
+            "rest/v1/profiles", "GET",
+            query = mapOf(
+                "select" to "id,username,display_name",
+                "id" to "in.(" + authorIds.joinToString(",") + ")"
+            ),
+            token = session.accessToken
+        )
+        val profileById = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
+            .associateBy { it.optString("id") }
+        raw.map { row ->
+            val authorId = row.optString("author_id")
+            val profile = profileById[authorId]
+            TikoraComment(
+                id = row.optString("id"),
+                authorId = authorId,
+                username = profile?.optString("username").orEmpty(),
+                displayName = profile?.optString("display_name").orEmpty().ifBlank { "TIKORA member" },
+                body = row.optString("body"),
+                createdAt = row.optString("created_at")
             )
         }
     }
