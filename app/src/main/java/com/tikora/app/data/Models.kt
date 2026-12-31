@@ -64,3 +64,14 @@ data class DirectMessage(
 )
 
 class TikoraApiException(message: String, val statusCode: Int? = null) : Exception(message)
+
+data class NativeLiveRoomSession(
+    val roomId: String,
+    val roomName: String,
+    val title: String,
+    val mode: String,
+    val audience: String,
+    val liveKitUrl: String,
+    val liveKitToken: String,
+    val alreadyLive: Boolean
+)
