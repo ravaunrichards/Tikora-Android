@@ -86,3 +86,10 @@ This is an implementation checkpoint, not a declaration of full TikTok-level fea
 - LiveKit server credentials and room authorization remain server-side.
 - Payment processing must follow the current Google Play policy for in-app digital goods and preserve the existing web checkout.
 - Admin access and all age/restricted-module rules must be enforced by existing backend policies, not client-side visibility alone.
+
+## Operational documentation
+
+- [Build and release procedures](BUILDING.md)
+- [Security policy](SECURITY.md)
+- [Implementation status and outstanding acceptance criteria](docs/IMPLEMENTATION_STATUS.md)
+- [Architecture and backend contracts](docs/ARCHITECTURE.md)
