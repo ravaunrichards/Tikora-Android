@@ -584,14 +584,22 @@ class TikoraApi(context: Context) {
             try {
                 val input = appContext.contentResolver.openInputStream(uri)
                     ?: throw TikoraApiException("TIKORA could not open this attachment.")
+                var copiedBytes = 0L
                 input.use { source ->
                     temporaryFile.outputStream().buffered().use { destination ->
-                        source.copyTo(destination)
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            copiedBytes += count
+                            require(copiedBytes <= 25L * 1024L * 1024L) {
+                                "Attachments must be 25 MB or smaller."
+                            }
+                            destination.write(buffer, 0, count)
+                        }
                     }
                 }
-                require(temporaryFile.length() in 1..(25L * 1024L * 1024L)) {
-                    "Attachments must be between 1 byte and 25 MB."
-                }
+                require(copiedBytes > 0L) { "Choose a non-empty attachment." }
 
                 val extension = when (mimeType) {
                     "image/jpeg" -> "jpg"
