@@ -332,6 +332,7 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun signOut() {
         viewModelScope.launch {
+            runCatching { nativeLive.end() }
             api.signOut()
             mutableState.value = TikoraUiState(restoring = false)
         }
