@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -382,6 +383,20 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.sendDirectMessage(peerId, text) }
                 .onSuccess { message ->
                     mutableState.update { it.copy(messages = it.messages + message, notice = "Message sent.") }
+                    loadInbox()
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun sendAttachment(peerId: String, uri: Uri) {
+        if (peerId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { api.sendDirectMessageAttachment(peerId, uri) }
+                .onSuccess { attachment ->
+                    mutableState.update {
+                        it.copy(messages = it.messages + attachment, notice = "Attachment sent.")
+                    }
                     loadInbox()
                 }
                 .onFailure { fail(it) }
@@ -1345,6 +1360,10 @@ private fun InboxScreen(state: TikoraUiState, vm: TikoraViewModel) {
     var peerId by rememberSaveable { mutableStateOf(state.inboxPeerId) }
     var userQuery by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val attachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && peerId.isNotBlank()) vm.sendAttachment(peerId, uri)
+    }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             Modifier.fillMaxWidth(),
@@ -1456,17 +1475,54 @@ private fun InboxScreen(state: TikoraUiState, vm: TikoraViewModel) {
             items(state.messages, key = { it.id }) { item ->
                 val mine = item.senderId == state.session?.user?.id
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Text(
-                        item.body,
-                        modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                    Column(
+                        Modifier.clip(RoundedCornerShape(16.dp))
                             .background(if (mine) Color(0xFF4B2A48) else TikoraPanel)
                             .padding(12.dp),
-                        color = Color.White
-                    )
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (item.body.isNotBlank()) {
+                            Text(item.body, color = Color.White)
+                        }
+                        if (!item.mediaUrl.isNullOrBlank()) {
+                            if (item.mediaType?.startsWith("image/") == true) {
+                                AsyncImage(
+                                    model = item.mediaUrl,
+                                    contentDescription = "Message attachment",
+                                    modifier = Modifier.widthIn(max = 220.dp).heightIn(max = 220.dp)
+                                        .clip(RoundedCornerShape(10.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                TextButton(onClick = {
+                                    val viewIntent = android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        Uri.parse(item.mediaUrl)
+                                    ).apply {
+                                        setDataAndType(Uri.parse(item.mediaUrl), item.mediaType ?: "*/*")
+                                    }
+                                    runCatching {
+                                        context.startActivity(android.content.Intent.createChooser(viewIntent, "Open TIKORA attachment"))
+                                    }.onFailure {
+                                        vm.clearNotice()
+                                    }
+                                }) {
+                                    Text(
+                                        if (item.mediaType?.startsWith("video/") == true) "Play video attachment" else "Play audio attachment",
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = { attachmentLauncher.launch(arrayOf("image/*", "video/*", "audio/*")) },
+                enabled = peerId.isNotBlank()
+            ) { Text("Attach", color = TikoraCyan) }
             OutlinedTextField(
                 message,
                 { message = it },
