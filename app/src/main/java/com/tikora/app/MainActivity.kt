@@ -15,6 +15,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -101,6 +104,8 @@ data class TikoraUiState(
     val searching: Boolean = false,
     val creators: List<TikoraProfile> = emptyList(),
     val searchPosts: List<FeedPost> = emptyList(),
+    val profilePosts: List<FeedPost> = emptyList(),
+    val profilePostsLoading: Boolean = false,
     val inboxPeerId: String = "",
     val messages: List<com.tikora.app.data.DirectMessage> = emptyList(),
     val conversations: List<com.tikora.app.data.ChatSummary> = emptyList(),
@@ -324,6 +329,21 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 .onFailure { fail(it) }
+        }
+    }
+
+    fun loadProfilePosts() {
+        viewModelScope.launch {
+            mutableState.update { it.copy(profilePostsLoading = true) }
+            runCatching { api.loadOwnPosts() }
+                .onSuccess { posts ->
+                    mutableState.update { it.copy(profilePosts = posts, profilePostsLoading = false) }
+                }
+                .onFailure { error ->
+                    mutableState.update {
+                        it.copy(profilePostsLoading = false, notice = error.message ?: "Your posts could not be loaded.")
+                    }
+                }
         }
     }
 
