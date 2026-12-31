@@ -3,6 +3,9 @@ package com.tikora.app.live
 import android.content.Context
 import io.livekit.android.LiveKit
 import io.livekit.android.room.Room
+import io.livekit.android.renderer.TextureViewRenderer
+import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.VideoTrack
 import com.tikora.app.data.NativeLiveRoomSession
 import com.tikora.app.data.TikoraApi
 
@@ -73,6 +76,30 @@ class NativeLiveKitSession(
             }
             throw error
         }
+    }
+
+    /**
+     * Attach the local published camera track to a native LiveKit renderer.
+     * The renderer is initialized with the Room's EGL context so the WebRTC
+     * video frames use the same context as the camera capture pipeline.
+     */
+    fun attachLocalCameraRenderer(renderer: TextureViewRenderer): Boolean {
+        val activeRoom = room ?: return false
+        activeRoom.initVideoRenderer(renderer)
+        val track = activeRoom.localParticipant
+            .getTrackPublication(Track.Source.CAMERA)
+            ?.track as? VideoTrack ?: return false
+        track.addRenderer(renderer)
+        return true
+    }
+
+    fun detachLocalCameraRenderer(renderer: TextureViewRenderer) {
+        val activeRoom = room
+        val track = activeRoom?.localParticipant
+            ?.getTrackPublication(Track.Source.CAMERA)
+            ?.track as? VideoTrack
+        track?.removeRenderer(renderer)
+        renderer.release()
     }
 
     suspend fun setMicrophoneEnabled(enabled: Boolean): Boolean {
