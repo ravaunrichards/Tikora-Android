@@ -89,3 +89,9 @@ data class TikoraComment(
     val body: String,
     val createdAt: String
 )
+
+data class TrendingHashtag(
+    val hashtag: String,
+    val postCount: Int,
+    val engagementCount: Int
+)
