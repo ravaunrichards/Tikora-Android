@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -104,6 +105,7 @@ data class TikoraUiState(
     val searching: Boolean = false,
     val creators: List<TikoraProfile> = emptyList(),
     val searchPosts: List<FeedPost> = emptyList(),
+    val trendingHashtags: List<com.tikora.app.data.TrendingHashtag> = emptyList(),
     val profilePosts: List<FeedPost> = emptyList(),
     val profilePostsLoading: Boolean = false,
     val inboxPeerId: String = "",
@@ -268,6 +270,16 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
                     done()
                 }
                 .onFailure { fail(it) }
+        }
+    }
+
+    fun loadTrendingHashtags() {
+        viewModelScope.launch {
+            runCatching { api.loadTrendingHashtags() }
+                .onSuccess { rows -> mutableState.update { it.copy(trendingHashtags = rows) } }
+                .onFailure { error ->
+                    mutableState.update { it.copy(notice = error.message ?: "Trending hashtags could not be loaded.") }
+                }
         }
     }
 
@@ -930,6 +942,7 @@ private fun NativeVideoPlayer(url: String, modifier: Modifier = Modifier, isPlay
 @Composable
 private fun DiscoverScreen(state: TikoraUiState, vm: TikoraViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) { vm.loadTrendingHashtags() }
     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Discover", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
         OutlinedTextField(
@@ -940,6 +953,20 @@ private fun DiscoverScreen(state: TikoraUiState, vm: TikoraViewModel) {
             placeholder = { Text("Search creators, posts and hashtags") },
             singleLine = true
         )
+        if (query.isBlank() && state.trendingHashtags.isNotEmpty()) {
+            Text("Trending this week", color = TikoraCyan, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(state.trendingHashtags, key = { it.hashtag }) { trend ->
+                    AssistChip(
+                        onClick = {
+                            query = "#" + trend.hashtag
+                            vm.searchCreators(query)
+                        },
+                        label = { Text("#" + trend.hashtag + " · " + trend.postCount) }
+                    )
+                }
+            }
+        }
         if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TikoraPink)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.creators.isNotEmpty()) {
