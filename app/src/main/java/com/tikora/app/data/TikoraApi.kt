@@ -102,7 +102,7 @@ class TikoraApi(context: Context) {
                     .put("p_offset", offset.coerceAtLeast(0)),
                 token = session.accessToken
             )
-            buildList {
+            val posts = buildList {
                 for (i in 0 until rows.length()) {
                     val row = rows.optJSONObject(i) ?: continue
                     val path = row.optString("media_path").takeIf { it.isNotBlank() && it != "null" }
@@ -127,6 +127,32 @@ class TikoraApi(context: Context) {
                         )
                     )
                 }
+            }
+            if (posts.isEmpty()) return@withContext posts
+            val postIds = posts.map { it.id }.distinct().joinToString(",")
+            val inFilter = "in.(" + postIds + ")"
+            val likedRows = executeArray(
+                "rest/v1/post_likes", "GET",
+                query = mapOf(
+                    "select" to "post_id",
+                    "user_id" to "eq." + session.user.id,
+                    "post_id" to inFilter
+                ),
+                token = session.accessToken
+            )
+            val bookmarkedRows = executeArray(
+                "rest/v1/post_bookmarks", "GET",
+                query = mapOf(
+                    "select" to "post_id",
+                    "user_id" to "eq." + session.user.id,
+                    "post_id" to inFilter
+                ),
+                token = session.accessToken
+            )
+            val liked = (0 until likedRows.length()).mapNotNull { likedRows.optJSONObject(it)?.optString("post_id") }.toSet()
+            val bookmarked = (0 until bookmarkedRows.length()).mapNotNull { bookmarkedRows.optJSONObject(it)?.optString("post_id") }.toSet()
+            posts.map { post ->
+                post.copy(viewerLiked = post.id in liked, viewerBookmarked = post.id in bookmarked)
             }
         }
 
@@ -315,8 +341,10 @@ class TikoraApi(context: Context) {
         )
         val signed = json.optString("signedURL")
         if (signed.isBlank()) throw TikoraApiException("TIKORA Storage did not return a signed media URL.")
-        return if (signed.startsWith("http")) signed else
-            (baseUrl!!.resolve(signed) ?: throw TikoraApiException("Invalid signed media URL.")).toString()
+        if (signed.startsWith("http")) return signed
+        val storageRelative = if (signed.startsWith("/object/")) "/storage/v1" + signed else signed
+        return baseUrl!!.resolve(storageRelative)?.toString()
+            ?: throw TikoraApiException("Invalid signed media URL.")
     }
 
     private suspend fun uploadStorageObject(path: String, file: File, mimeType: String, session: TikoraSession) {
