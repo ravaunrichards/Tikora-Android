@@ -95,3 +95,16 @@ data class TrendingHashtag(
     val postCount: Int,
     val engagementCount: Int
 )
+
+data class CreatorStory(
+    val id: String,
+    val creatorId: String,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String?,
+    val mediaType: String,
+    val mediaUrl: String,
+    val caption: String,
+    val audience: String,
+    val expiresAt: String
+)
