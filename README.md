@@ -26,7 +26,7 @@ The fuller native implementation is maintained on [`native-android-foundation`](
 Requires JDK 17 and Android SDK platform/build tools compatible with the configured Android Gradle Plugin.
 
 ```bash
-./gradlew :app:assembleDebug
+gradle :app:assembleDebug
 ```
 
 On Windows:
