@@ -66,7 +66,16 @@ jobs:
           git add gradlew gradlew.bat gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties
           if ! git diff --cached --quiet; then
             git commit -m "build(android): add pinned Gradle wrapper"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            for attempt in 1 2 3; do
+              git fetch origin "${GITHUB_REF_NAME}"
+              git rebase FETCH_HEAD
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                exit 0
+              fi
+              echo "Wrapper commit push raced with another branch update; rebasing again (attempt ${attempt}/3)."
+            done
+            echo "::error::Could not push the generated Gradle wrapper without a non-fast-forward update."
+            exit 1
           fi
 
       - name: Make Gradle wrapper executable
