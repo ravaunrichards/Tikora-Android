@@ -31,7 +31,8 @@ data class FeedPost(
     val commentsCount: Int,
     val viewsCount: Int,
     val viewerLiked: Boolean,
-    val viewerBookmarked: Boolean
+    val viewerBookmarked: Boolean,
+    val viewerReposted: Boolean = false
 )
 
 data class TikoraProfile(
@@ -76,4 +77,13 @@ data class NativeLiveRoomSession(
     val liveKitUrl: String,
     val liveKitToken: String,
     val alreadyLive: Boolean
+)
+
+data class TikoraComment(
+    val id: String,
+    val authorId: String,
+    val username: String,
+    val displayName: String,
+    val body: String,
+    val createdAt: String
 )
