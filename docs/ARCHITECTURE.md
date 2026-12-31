@@ -1,20 +1,40 @@
-# TIKORA Android Architecture
+# TIKORA Native Android Architecture
 
-## Product boundary
-This repository contains the native Android client. The existing TIKORA web client, backend services, Supabase project, LiveKit project, payment services, and standalone modules remain authoritative and are not recreated here.
+## Client layers
 
-## Target architecture
-- Presentation: Jetpack Compose screens and navigation.
-- Domain: use cases and platform-independent business rules.
-- Data: repositories, API clients, local cache, and secure session handling.
-- Platform: CameraX, Media3, Android notifications, permissions, and lifecycle integrations.
-- Integrations: existing TIKORA APIs, Supabase identity/data services, and LiveKit using server-issued credentials.
+- `app`: application entry point, Compose navigation and screen composition.
+- `data`: typed domain models, encrypted session storage and TIKORA Supabase adapter.
+- Future isolated feature packages should own feed, creator publishing, camera/editor, messaging, LIVE, profile, wallet and module integrations.
 
-## Feature domains
-Home/feed, discovery, create, video playback, profiles, social interactions, inbox/messaging, notifications, LIVE, gifts/coins, settings, and integrated TIKORA modules.
+## Backend contracts currently used
 
-## Security boundaries
-Android is a public client. Never embed Supabase service-role keys, payment secrets, LiveKit API secrets, signing credentials, or privileged backend secrets. Obtain short-lived user-scoped tokens from authorized backend endpoints.
+The native client connects to the production Supabase project:
+- Supabase Auth: `auth/v1/token`, `auth/v1/signup`, `auth/v1/logout`.
+- Profiles: `public.profiles`.
+- For You/Following/Friends: `public.get_tikora_discovery_feed(p_feed, p_limit, p_offset)`.
+- Engagement: `public.post_likes`, `public.post_bookmarks`, `public.comments`.
+- Creator search: `public.search_tikora_creators(p_query, p_limit)`.
+- Direct messages: `public.dm_messages`.
+- Private uploads/playback: `storage` bucket `tikora-media`.
 
-## Implementation status
-The initial commit establishes a minimal Compose application shell and build configuration only. It does not claim native feature parity or production readiness. Features must be implemented against existing API contracts and verified before being marked complete.
+The discovery RPC and all RLS policies remain the authorization boundary. The client must never bypass RLS by using a service-role key.
+
+## Session security
+
+Session payloads are encrypted with AES/GCM using a non-exportable Android Keystore key. Only ciphertext is persisted in the app's private SharedPreferences. The user must reauthenticate if the session cannot be decrypted or refreshed.
+
+## Media
+
+CameraX owns native camera preview and video recording. The existing private TIKORA media bucket receives uploads with the signed-in user's access token. Media3 owns native video playback and should be extended with lifecycle-aware preloading, adaptive streams, cache and memory limits.
+
+## LiveKit
+
+The existing LiveKit room-token Edge Function is the sole token issuer. LiveKit API keys and secrets stay on the server. Native LIVE/call code must request a short-lived token only after the existing TIKORA backend has authorized the user and room membership. Never mint participant grants in the Android application.
+
+## Release principles
+
+- Keep website and native Android clients as separate user interfaces over the same backend.
+- Do not copy or replay Supabase migrations from this repository.
+- Avoid local demo accounts, mock wallets, fabricated viewers or fake transactions.
+- Keep release signing material out of Git.
+- Keep all server and payment secrets out of the APK.

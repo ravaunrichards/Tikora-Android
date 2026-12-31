@@ -1,0 +1,1 @@
+The GitHub Actions checkout workflow explicitly initializes a SHA-256 object-format repository before fetching this repository. Do not replace it with a stock checkout action that initializes SHA-1; GitHub's repository endpoint currently advertises SHA-256 object IDs for this repository.
