@@ -34,6 +34,8 @@
 - Likes, bookmarks and reposts persist through the existing RLS-protected tables.
 - Native share-sheet handoff.
 - Persisted comments list and comment submission using existing `comments` and `profiles`.
+- Post search and trending hashtag discovery through the existing `search_tikora_posts` and `get_tikora_trending_hashtags` RPCs.
+- User reporting from Discover through the existing server-enforced `submit_tikora_user_report` RPC.
 - View/watch-time reporting through existing `record_tikora_post_view` RPC.
 
 ### Native publishing
@@ -43,6 +45,7 @@
 - Direct-message image/video/audio attachments up to 25 MB, streamed to a temporary file with a hard size cap, uploaded under the existing authenticated `messages/{userId}/...` storage path, then cleaned up if message insertion fails.
 - CameraX preview and video recording.
 - Camera and microphone runtime permission requests.
+- Photo-library selection and single-photo publishing to the existing private `tikora-media` bucket and `posts` table, with temporary-file cleanup and uploaded-object rollback on failure.
 - Video upload to existing private `tikora-media` bucket and post creation in existing `posts`.
 - Text post publishing.
 - Upload validation enforces the existing 250 MB maximum and current caption length contract.
@@ -65,6 +68,7 @@
 - Gradle wrapper generation and verification have succeeded in earlier CI attempts.
 - The latest build must pass `testDebugUnitTest`, `lintDebug` and `assembleDebug` before the native code can be described as compiled.
 - A debug APK must be uploaded as a workflow artifact before reporting an APK artifact as delivered.
+- CI compilation is not backend integration verification: GitHub Actions requires the owner to configure the public-client variables `TIKORA_SUPABASE_URL` and `TIKORA_SUPABASE_ANON_KEY` before any live backend smoke test can run.
 
 Check the [native Android workflow](https://github.com/ravaunrichards/Tikora-Android/actions/workflows/android-native.yml) for current build evidence.
 
@@ -72,14 +76,15 @@ Check the [native Android workflow](https://github.com/ravaunrichards/Tikora-And
 
 ### Feed, discovery and creator tools
 - Feed preloading/cache, robust network recovery, pagination and ranking quality verification.
-- Full post detail and threaded replies, comment reactions/pinning, content moderation controls and shareable deep links.
+- Full post detail and threaded replies, comment reactions/pinning, report-review/moderation controls and shareable deep links. User-submitted reports are implemented, but moderation operations remain outstanding.
 - Friends relationship semantics and full social graph UI.
 - Creator profile gallery/grid, profile tabs, follower/following lists, privacy controls, account verification display and full profile-photo upload/change.
-- Full search coverage for posts, hashtags, sounds, LIVE and topics.
+- Full search coverage for sounds, LIVE and topics; current post search and trending hashtags are implemented.
+- Creator Stories currently has a data model only; story capture, viewer, expiry lifecycle, interactions and moderation are not complete.
 
 ### Camera and editor
 - Multi-clip capture, pause/resume, timer, camera switch and advanced recording settings.
-- Photo capture and multi-photo carousel publishing.
+- Native camera photo capture and multi-photo carousel publishing; photo-library selection and single-photo publishing are implemented.
 - Video trimming, split/reorder, transitions, filters, effects, stickers, text overlays, sound mixing, voice-over, captions and rendered export.
 - Resumable/background uploads, upload retries, draft management and scheduled publishing.
 - Full media compatibility and interrupted-network testing.
