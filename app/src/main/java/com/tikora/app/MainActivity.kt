@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -73,6 +74,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.awaitCancellation
 import java.io.File
 
 private val TikoraInk = Color(0xFF080A12)
@@ -168,6 +170,12 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.fetchFeed(feed) }
                 .onSuccess { posts -> mutableState.update { it.copy(feed = posts, feedLoading = false) } }
                 .onFailure { fail(it, feedLoading = false) }
+        }
+    }
+
+    fun recordView(postId: String, watchMillis: Long) {
+        viewModelScope.launch {
+            runCatching { api.recordPostView(postId, watchMillis) }
         }
     }
 
@@ -673,6 +681,7 @@ private fun HomeFeedScreen(state: TikoraUiState, vm: TikoraViewModel) {
                         comments = if (state.commentsPostId == post.id) state.comments else emptyList(),
                         commentsLoading = state.commentsPostId == post.id && state.commentsLoading,
                         onLoadComments = { vm.loadComments(post.id) },
+                        onRecordView = { watched -> vm.recordView(post.id, watched) },
                         onLike = { vm.like(post) },
                         onBookmark = { vm.bookmark(post) },
                         onRepost = { vm.repost(post) },
@@ -706,6 +715,7 @@ private fun FeedPostScreen(
     comments: List<TikoraComment>,
     commentsLoading: Boolean,
     onLoadComments: () -> Unit,
+    onRecordView: (Long) -> Unit,
     onLike: () -> Unit,
     onBookmark: () -> Unit,
     onRepost: () -> Unit,
@@ -716,6 +726,16 @@ private fun FeedPostScreen(
     var commentText by rememberSaveable(post.id) { mutableStateOf("") }
     LaunchedEffect(commentOpen, post.id) {
         if (commentOpen) onLoadComments()
+    }
+    LaunchedEffect(post.id, isCurrent) {
+        if (isCurrent) {
+            val startedAt = SystemClock.elapsedRealtime()
+            try {
+                awaitCancellation()
+            } finally {
+                onRecordView(SystemClock.elapsedRealtime() - startedAt)
+            }
+        }
     }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242840), Color(0xFF080A12))))) {
         if (post.mediaType == "video" && !post.mediaUrl.isNullOrBlank()) {
