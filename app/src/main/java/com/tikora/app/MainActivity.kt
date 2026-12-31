@@ -61,6 +61,8 @@ import com.tikora.app.data.TikoraApi
 import com.tikora.app.data.TikoraApiException
 import com.tikora.app.data.TikoraProfile
 import com.tikora.app.data.TikoraSession
+import com.tikora.app.live.ActiveNativeLive
+import com.tikora.app.live.NativeLiveKitSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -95,11 +97,21 @@ data class TikoraUiState(
     val inboxPeerId: String = "",
     val messages: List<com.tikora.app.data.DirectMessage> = emptyList(),
     val busy: Boolean = false,
+    val liveBusy: Boolean = false,
+    val liveActive: Boolean = false,
+    val liveRoomId: String? = null,
+    val liveRoomName: String? = null,
+    val liveTitle: String = "",
+    val liveMode: String = "camera",
+    val liveAudience: String = "public",
+    val liveMicrophoneEnabled: Boolean = false,
+    val liveCameraEnabled: Boolean = false,
     val notice: String? = null
 )
 
 class TikoraViewModel(application: Application) : AndroidViewModel(application) {
     private val api = TikoraApi(application)
+    private val nativeLive = NativeLiveKitSession(application, api)
     private val mutableState = MutableStateFlow(TikoraUiState())
     val state = mutableState.asStateFlow()
 
@@ -250,6 +262,72 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 .onFailure { fail(it, busy = false) }
         }
+    }
+
+    fun startLive(title: String, mode: String, audience: String) {
+        viewModelScope.launch {
+            mutableState.update { it.copy(liveBusy = true, notice = null) }
+            runCatching { nativeLive.start(title, mode, audience) }
+                .onSuccess { live ->
+                    mutableState.update { it.copy(
+                        liveBusy = false,
+                        liveActive = true,
+                        liveRoomId = live.roomId,
+                        liveRoomName = live.roomName,
+                        liveTitle = live.title,
+                        liveMode = live.mode,
+                        liveAudience = live.audience,
+                        liveMicrophoneEnabled = live.microphoneEnabled,
+                        liveCameraEnabled = live.cameraEnabled,
+                        notice = "Your TIKORA LIVE is connected."
+                    ) }
+                }
+                .onFailure { error ->
+                    mutableState.update { it.copy(liveBusy = false, notice = error.message ?: "TIKORA could not start LIVE.") }
+                }
+        }
+    }
+
+    fun toggleLiveMicrophone() {
+        val enabled = !mutableState.value.liveMicrophoneEnabled
+        viewModelScope.launch {
+            runCatching { nativeLive.setMicrophoneEnabled(enabled) }
+                .onSuccess { actual -> mutableState.update { it.copy(liveMicrophoneEnabled = actual) } }
+                .onFailure { error -> mutableState.update { it.copy(notice = error.message ?: "Microphone control failed.") } }
+        }
+    }
+
+    fun toggleLiveCamera() {
+        val enabled = !mutableState.value.liveCameraEnabled
+        viewModelScope.launch {
+            runCatching { nativeLive.setCameraEnabled(enabled) }
+                .onSuccess { actual -> mutableState.update { it.copy(liveCameraEnabled = actual) } }
+                .onFailure { error -> mutableState.update { it.copy(notice = error.message ?: "Camera control failed.") } }
+        }
+    }
+
+    fun endLive() {
+        viewModelScope.launch {
+            mutableState.update { it.copy(liveBusy = true) }
+            val result = runCatching { nativeLive.end() }
+            mutableState.update {
+                it.copy(
+                    liveBusy = false,
+                    liveActive = false,
+                    liveRoomId = null,
+                    liveRoomName = null,
+                    liveTitle = "",
+                    liveMicrophoneEnabled = false,
+                    liveCameraEnabled = false,
+                    notice = result.exceptionOrNull()?.message ?: "Your TIKORA LIVE has ended."
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        nativeLive.disconnectForLifecycle()
+        super.onCleared()
     }
 
     fun signOut() {
@@ -633,6 +711,26 @@ private fun CreateScreen(state: TikoraUiState, vm: TikoraViewModel) {
     var caption by rememberSaveable { mutableStateOf("") }
     var cameraOpen by rememberSaveable { mutableStateOf(false) }
     var recordedPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var showLiveSetup by rememberSaveable { mutableStateOf(false) }
+    var liveTitle by rememberSaveable { mutableStateOf("") }
+    var liveMode by rememberSaveable { mutableStateOf("camera") }
+    var liveAudience by rememberSaveable { mutableStateOf("public") }
+    val context = LocalContext.current
+    val livePermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        val microphoneGranted = grants[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val cameraGranted = liveMode != "camera" ||
+            grants[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (microphoneGranted && cameraGranted) {
+            vm.startLive(liveTitle, liveMode, liveAudience)
+            showLiveSetup = false
+        }
+    }
+    if (state.liveActive) {
+        LiveControlScreen(state, vm)
+        return
+    }
     if (cameraOpen) {
         CameraRecordScreen(
             onClose = { cameraOpen = false },
@@ -646,6 +744,83 @@ private fun CreateScreen(state: TikoraUiState, vm: TikoraViewModel) {
     ) {
         Text("Create", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
         Text("Native camera capture and publishing", color = Color.LightGray)
+        Button(
+            onClick = { showLiveSetup = !showLiveSetup },
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB52657))
+        ) {
+            Icon(Icons.Default.VideoCall, null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (showLiveSetup) "Close LIVE setup" else "Go LIVE")
+        }
+        if (showLiveSetup) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = TikoraPanel)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Set up your LIVE", color = Color.White, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = liveTitle,
+                        onValueChange = { if (it.length <= 120) liveTitle = it },
+                        label = { Text("LIVE title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Format", color = Color.LightGray)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = liveMode == "camera",
+                            onClick = { liveMode = "camera" },
+                            label = { Text("Camera") }
+                        )
+                        FilterChip(
+                            selected = liveMode == "audio_only",
+                            onClick = { liveMode = "audio_only" },
+                            label = { Text("Audio only") }
+                        )
+                    }
+                    Text("Audience", color = Color.LightGray)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("public", "followers", "private").forEach { value ->
+                            FilterChip(
+                                selected = liveAudience == value,
+                                onClick = { liveAudience = value },
+                                label = { Text(value.replaceFirstChar { it.uppercase() }) }
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val needsMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            val needsCamera = liveMode != "camera" ||
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                            if (needsMic && needsCamera) {
+                                vm.startLive(liveTitle, liveMode, liveAudience)
+                                showLiveSetup = false
+                            } else {
+                                val permissions = buildList {
+                                    if (!needsMic) add(Manifest.permission.RECORD_AUDIO)
+                                    if (!needsCamera) add(Manifest.permission.CAMERA)
+                                }.toTypedArray()
+                                livePermissions.launch(permissions)
+                            }
+                        },
+                        enabled = !state.liveBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = TikoraPink)
+                    ) {
+                        if (state.liveBusy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                        else Text("Start TIKORA LIVE")
+                    }
+                    Text(
+                        "TIKORA verifies host access and requests a short-lived publishing token from its existing Supabase LiveKit service.",
+                        color = Color.Gray,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
         Button(
             onClick = { cameraOpen = true },
             modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -681,6 +856,54 @@ private fun CreateScreen(state: TikoraUiState, vm: TikoraViewModel) {
         }
         Text(
             "TIKORA saves media to its existing private Supabase storage bucket and creates a post through the existing API.",
+            color = Color.Gray,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
+private fun LiveControlScreen(state: TikoraUiState, vm: TikoraViewModel) {
+    Column(
+        Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("TIKORA LIVE", color = TikoraPink, fontSize = 28.sp, fontWeight = FontWeight.Black)
+        Text(state.liveTitle.ifBlank { "Live on TIKORA" }, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFE94D82)))
+            Text("CONNECTED • ${state.liveMode.replace('_', ' ')} • ${state.liveAudience}", color = TikoraCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Room: ${state.liveRoomName.orEmpty()}", color = Color.LightGray, fontSize = 12.sp)
+        Text("Room ID: ${state.liveRoomId.orEmpty()}", color = Color.Gray, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = vm::toggleLiveMicrophone,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(if (state.liveMicrophoneEnabled) "Mute mic" else "Unmute mic")
+            }
+            if (state.liveMode == "camera") {
+                OutlinedButton(
+                    onClick = vm::toggleLiveCamera,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (state.liveCameraEnabled) "Turn camera off" else "Turn camera on")
+                }
+            }
+        }
+        Button(
+            onClick = vm::endLive,
+            enabled = !state.liveBusy,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB52657))
+        ) {
+            if (state.liveBusy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+            else Text("End LIVE")
+        }
+        Text(
+            "This native LIVE session uses TIKORA's existing room record, host membership, LiveKit token Edge Function and LiveKit project. Guest layouts, viewer discovery, gifts, recording and moderation controls are separate native feature work.",
             color = Color.Gray,
             style = MaterialTheme.typography.bodySmall
         )
