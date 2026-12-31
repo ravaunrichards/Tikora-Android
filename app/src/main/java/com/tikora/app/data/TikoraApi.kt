@@ -204,7 +204,7 @@ class TikoraApi(context: Context) {
             payload = JSONObject().put("p_query", query.trim()).put("p_limit", 20),
             token = session.accessToken
         )
-        (0 until rows.length()).mapNotNull { index ->
+        val creators = (0 until rows.length()).mapNotNull { index ->
             rows.optJSONObject(index)?.let {
                 TikoraProfile(
                     id = it.optString("creator_id", it.optString("id")),
@@ -215,7 +215,84 @@ class TikoraApi(context: Context) {
                 )
             }
         }
+        if (creators.isEmpty()) return@withContext creators
+        val ids = creators.map { it.id }.distinct()
+        val followedRows = executeArray(
+            "rest/v1/follows", "GET",
+            query = mapOf(
+                "select" to "followed_id",
+                "follower_id" to "eq." + session.user.id,
+                "followed_id" to "in.(" + ids.joinToString(",") + ")"
+            ),
+            token = session.accessToken
+        )
+        val followedIds = (0 until followedRows.length())
+            .mapNotNull { followedRows.optJSONObject(it)?.optString("followed_id") }
+            .toSet()
+        creators.map { it.copy(isFollowing = it.id in followedIds) }
     }
+
+    /** Enforce TIKORA private-account follow requests through the existing security-definer RPC. */
+    suspend fun requestFollow(creatorId: String): String = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val result = executeText(
+            "rest/v1/rpc/request_tikora_follow", "POST",
+            payload = JSONObject().put("p_target_id", creatorId),
+            token = session.accessToken
+        ).trim().trim('"')
+        if (result !in setOf("following", "requested")) {
+            throw TikoraApiException("TIKORA returned an unexpected follow result.")
+        }
+        result
+    }
+
+    suspend fun unfollow(creatorId: String) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        execute(
+            "rest/v1/follows", "DELETE",
+            query = mapOf(
+                "follower_id" to "eq." + session.user.id,
+                "followed_id" to "eq.$creatorId"
+            ),
+            token = session.accessToken
+        )
+    }
+
+    suspend fun updateProfile(displayName: String, username: String, bio: String): TikoraUser =
+        withContext(Dispatchers.IO) {
+            val session = requireSession()
+            val name = displayName.trim()
+            val handle = username.trim().removePrefix("@")
+            val about = bio.trim()
+            require(name.length in 1..60) { "Display name must contain 1–60 characters." }
+            require(handle.matches(Regex("[A-Za-z0-9_]{3,24}"))) {
+                "Username must contain 3–24 letters, numbers or underscores."
+            }
+            require(about.length <= 160) { "Biography must be 160 characters or fewer." }
+            val rows = executeArray(
+                "rest/v1/profiles", "PATCH",
+                query = mapOf(
+                    "id" to "eq." + session.user.id,
+                    "select" to "id,username,display_name,avatar_url,bio"
+                ),
+                payload = JSONObject()
+                    .put("display_name", name)
+                    .put("username", handle)
+                    .put("bio", about),
+                token = session.accessToken,
+                extraHeaders = mapOf("Prefer" to "return=representation")
+            )
+            val profile = rows.optJSONObject(0)
+                ?: throw TikoraApiException("TIKORA did not confirm the profile update.")
+            val updated = session.user.copy(
+                username = profile.optString("username", handle),
+                displayName = profile.optString("display_name", name),
+                avatarUrl = profile.optString("avatar_url").takeIf { it.isNotBlank() && it != "null" },
+                bio = profile.optString("bio", about)
+            )
+            store.save(session.copy(user = updated))
+            updated
+        }
 
     suspend fun loadDirectMessages(peerId: String): List<DirectMessage> = withContext(Dispatchers.IO) {
         val session = requireSession()
