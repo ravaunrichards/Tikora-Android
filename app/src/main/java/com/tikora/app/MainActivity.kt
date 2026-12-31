@@ -307,6 +307,16 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun reportUser(userId: String, reason: String, details: String) {
+        viewModelScope.launch {
+            runCatching { api.reportUser(userId, reason, details, "native_android_discover") }
+                .onSuccess {
+                    mutableState.update { it.copy(notice = "Your report was submitted to TIKORA safety review.") }
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
     fun followCreator(creator: TikoraProfile) {
         viewModelScope.launch {
             runCatching { api.requestFollow(creator.id) }
@@ -942,6 +952,17 @@ private fun NativeVideoPlayer(url: String, modifier: Modifier = Modifier, isPlay
 @Composable
 private fun DiscoverScreen(state: TikoraUiState, vm: TikoraViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
+    var reportingCreator by remember { mutableStateOf<TikoraProfile?>(null) }
+    var reportReason by rememberSaveable { mutableStateOf("Spam or unwanted messages") }
+    var reportDetails by rememberSaveable { mutableStateOf("") }
+    val reportReasons = listOf(
+        "Spam or unwanted messages",
+        "Harassment or bullying",
+        "Hate or abusive content",
+        "Impersonation",
+        "Scam or fraud",
+        "Other safety concern"
+    )
     LaunchedEffect(Unit) { vm.loadTrendingHashtags() }
     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Discover", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
@@ -988,10 +1009,17 @@ private fun DiscoverScreen(state: TikoraUiState, vm: TikoraViewModel) {
                             Text("@" + creator.username, color = Color.LightGray, fontSize = 12.sp)
                             if (creator.bio.isNotBlank()) Text(creator.bio, color = Color.Gray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        when {
-                            creator.followRequested -> OutlinedButton(onClick = {}, enabled = false) { Text("Requested") }
-                            creator.isFollowing -> OutlinedButton(onClick = { vm.unfollowCreator(creator) }) { Text("Following") }
-                            else -> Button(onClick = { vm.followCreator(creator) }) { Text("Follow") }
+                        Column(horizontalAlignment = Alignment.End) {
+                            when {
+                                creator.followRequested -> OutlinedButton(onClick = {}, enabled = false) { Text("Requested") }
+                                creator.isFollowing -> OutlinedButton(onClick = { vm.unfollowCreator(creator) }) { Text("Following") }
+                                else -> Button(onClick = { vm.followCreator(creator) }) { Text("Follow") }
+                            }
+                            TextButton(onClick = {
+                                reportingCreator = creator
+                                reportReason = "Spam or unwanted messages"
+                                reportDetails = ""
+                            }) { Text("Report", color = Color(0xFFFF9B9B), fontSize = 11.sp) }
                         }
                     }
                 }
@@ -1027,6 +1055,43 @@ private fun DiscoverScreen(state: TikoraUiState, vm: TikoraViewModel) {
                 item { Text("No matching TIKORA creators or posts were found.", color = Color.Gray) }
             }
         }
+    }
+    reportingCreator?.let { creator ->
+        AlertDialog(
+            onDismissRequest = { reportingCreator = null },
+            title = { Text("Report @${creator.username}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Choose the reason for your report.", color = Color.LightGray, fontSize = 12.sp)
+                    reportReasons.forEach { reason ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { reportReason = reason },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = reportReason == reason, onClick = { reportReason = reason })
+                            Text(reason, color = Color.White, fontSize = 13.sp)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reportDetails,
+                        onValueChange = { if (it.length <= 2000) reportDetails = it },
+                        label = { Text("Details (optional)") },
+                        minLines = 2,
+                        supportingText = { Text("${reportDetails.length}/2000") }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.reportUser(creator.id, reportReason, reportDetails)
+                    reportingCreator = null
+                }) { Text("Submit report") }
+            },
+            dismissButton = {
+                TextButton(onClick = { reportingCreator = null }) { Text("Cancel") }
+            },
+            containerColor = TikoraPanel
+        )
     }
 }
 
