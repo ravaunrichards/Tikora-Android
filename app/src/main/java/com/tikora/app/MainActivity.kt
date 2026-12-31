@@ -809,12 +809,52 @@ private fun CameraRecordScreen(onClose: () -> Unit, onRecorded: (String) -> Unit
 @Composable
 private fun InboxScreen(state: TikoraUiState, vm: TikoraViewModel) {
     var peerId by rememberSaveable { mutableStateOf(state.inboxPeerId) }
+    var userQuery by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Inbox", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text("Open a conversation using the recipient's TIKORA account ID.", color = Color.LightGray, fontSize = 12.sp)
-        OutlinedTextField(peerId, { peerId = it }, label = { Text("Recipient account ID") }, modifier = Modifier.fillMaxWidth())
-        Button(onClick = { vm.openConversation(peerId) }, enabled = peerId.isNotBlank()) { Text("Open conversation") }
+        OutlinedTextField(
+            userQuery,
+            { userQuery = it; vm.searchCreators(it) },
+            label = { Text("Find a TIKORA member") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        state.creators.take(5).forEach { creator ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(TikoraPanel).clickable {
+                        peerId = creator.id
+                        userQuery = ""
+                        vm.searchCreators("")
+                        vm.openConversation(creator.id)
+                    }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!creator.avatarUrl.isNullOrBlank()) {
+                    AsyncImage(model = creator.avatarUrl, contentDescription = creator.displayName,
+                        modifier = Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                } else {
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(TikoraPink), contentAlignment = Alignment.Center) {
+                        Text(creator.displayName.take(1), color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Column(Modifier.padding(start = 10.dp)) {
+                    Text(creator.displayName, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("@" + creator.username, color = Color.LightGray, fontSize = 12.sp)
+                }
+            }
+        }
+        OutlinedTextField(
+            peerId,
+            { peerId = it },
+            label = { Text("Recipient account ID (advanced)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        Button(onClick = { vm.openConversation(peerId) }, enabled = peerId.isNotBlank()) {
+            Text("Open conversation")
+        }
         HorizontalDivider(color = Color.DarkGray)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.messages, key = { it.id }) { item ->
@@ -838,7 +878,10 @@ private fun InboxScreen(state: TikoraUiState, vm: TikoraViewModel) {
                 placeholder = { Text("Message…") },
                 maxLines = 3
             )
-            IconButton(onClick = { vm.sendMessage(message); message = "" }, enabled = peerId.isNotBlank() && message.isNotBlank()) {
+            IconButton(
+                onClick = { vm.sendMessage(message); message = "" },
+                enabled = peerId.isNotBlank() && message.isNotBlank()
+            ) {
                 Icon(Icons.Default.Send, "Send message", tint = TikoraPink)
             }
         }
