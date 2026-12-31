@@ -121,6 +121,7 @@ class TikoraApi(context: Context) {
                             publishedAt = row.optString("published_at").takeIf { it.isNotBlank() },
                             likesCount = row.optLong("likes_count").toInt(),
                             commentsCount = row.optLong("comments_count").toInt(),
+                            repostsCount = row.optLong("reposts_count").toInt(),
                             viewsCount = row.optLong("views_count").toInt(),
                             viewerLiked = false,
                             viewerBookmarked = false
