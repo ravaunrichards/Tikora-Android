@@ -217,6 +217,62 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun followCreator(creator: TikoraProfile) {
+        viewModelScope.launch {
+            runCatching { api.requestFollow(creator.id) }
+                .onSuccess { result ->
+                    mutableState.update { current ->
+                        current.copy(
+                            creators = current.creators.map {
+                                if (it.id == creator.id) it.copy(
+                                    isFollowing = result == "following",
+                                    followRequested = result == "requested"
+                                ) else it
+                            },
+                            notice = if (result == "requested") "Follow request sent." else "You are now following @${creator.username}."
+                        )
+                    }
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun unfollowCreator(creator: TikoraProfile) {
+        viewModelScope.launch {
+            runCatching { api.unfollow(creator.id) }
+                .onSuccess {
+                    mutableState.update { current ->
+                        current.copy(
+                            creators = current.creators.map {
+                                if (it.id == creator.id) it.copy(isFollowing = false, followRequested = false) else it
+                            },
+                            notice = "You unfollowed @${creator.username}."
+                        )
+                    }
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun saveProfile(displayName: String, username: String, bio: String) {
+        viewModelScope.launch {
+            mutableState.update { it.copy(busy = true) }
+            runCatching { api.updateProfile(displayName, username, bio) }
+                .onSuccess { profile ->
+                    mutableState.update { current ->
+                        current.copy(
+                            session = current.session?.copy(user = profile),
+                            busy = false,
+                            notice = "Your TIKORA profile has been updated."
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    mutableState.update { it.copy(busy = false, notice = error.message ?: "Profile update failed.") }
+                }
+        }
+    }
+
     fun openConversation(peerId: String) {
         val id = peerId.trim()
         if (id.isBlank()) return
