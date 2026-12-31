@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -501,7 +503,7 @@ private fun FeedPostScreen(
         if (post.mediaType == "video" && !post.mediaUrl.isNullOrBlank()) {
             NativeVideoPlayer(post.mediaUrl, Modifier.fillMaxSize())
         } else if (post.mediaType == "image" && !post.mediaUrl.isNullOrBlank()) {
-            Text("Photo post", Modifier.align(Alignment.Center), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            AsyncImage(model = post.mediaUrl, contentDescription = "Photo post by @" + post.username, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             Column(
                 Modifier.align(Alignment.Center).padding(horizontal = 38.dp),
@@ -609,8 +611,12 @@ private fun DiscoverScreen(state: TikoraUiState, vm: TikoraViewModel) {
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TikoraPanel).padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))), contentAlignment = Alignment.Center) {
-                        Text(creator.displayName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                    if (!creator.avatarUrl.isNullOrBlank()) {
+                        AsyncImage(model = creator.avatarUrl, contentDescription = creator.displayName, modifier = Modifier.size(44.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                    } else {
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))), contentAlignment = Alignment.Center) {
+                            Text(creator.displayName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                        }
                     }
                     Column(Modifier.padding(start = 12.dp).weight(1f)) {
                         Text(creator.displayName, color = Color.White, fontWeight = FontWeight.Bold)
@@ -848,8 +854,12 @@ private fun ProfileScreen(state: TikoraUiState, vm: TikoraViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Spacer(Modifier.height(28.dp))
-        Box(Modifier.size(104.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))), contentAlignment = Alignment.Center) {
-            Text(user?.displayName?.take(1)?.uppercase() ?: "T", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+        if (!user?.avatarUrl.isNullOrBlank()) {
+            AsyncImage(model = user?.avatarUrl, contentDescription = "Your TIKORA profile photo", modifier = Modifier.size(104.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.size(104.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))), contentAlignment = Alignment.Center) {
+                Text(user?.displayName?.take(1)?.uppercase() ?: "T", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+            }
         }
         Text(user?.displayName ?: "Tikora member", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text("@" + (user?.username ?: "creator"), color = TikoraCyan)
