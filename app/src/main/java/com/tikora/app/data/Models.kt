@@ -39,7 +39,9 @@ data class TikoraProfile(
     val username: String,
     val displayName: String,
     val bio: String,
-    val avatarUrl: String?
+    val avatarUrl: String?,
+    val isFollowing: Boolean = false,
+    val followRequested: Boolean = false
 )
 
 data class ChatSummary(
@@ -64,17 +66,6 @@ data class DirectMessage(
 )
 
 class TikoraApiException(message: String, val statusCode: Int? = null) : Exception(message)
-
-data class NativeLiveRoomSession(
-    val roomId: String,
-    val roomName: String,
-    val title: String,
-    val mode: String,
-    val audience: String,
-    val liveKitUrl: String,
-    val liveKitToken: String,
-    val alreadyLive: Boolean
-)
 
 data class NativeLiveRoomSession(
     val roomId: String,
