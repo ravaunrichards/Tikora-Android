@@ -28,6 +28,7 @@ class SessionStore(context: Context) {
             .put("username", session.user.username)
             .put("displayName", session.user.displayName)
             .put("avatarUrl", session.user.avatarUrl)
+            .put("bio", session.user.bio)
             .toString()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
@@ -55,7 +56,8 @@ class SessionStore(context: Context) {
                     email = json.optString("email").takeIf { it.isNotBlank() },
                     username = json.optString("username"),
                     displayName = json.optString("displayName").ifBlank { "Tikora member" },
-                    avatarUrl = json.optString("avatarUrl").takeIf { it.isNotBlank() }
+                    avatarUrl = json.optString("avatarUrl").takeIf { it.isNotBlank() },
+                    bio = json.optString("bio")
                 )
             )
         } catch (_: Exception) {
