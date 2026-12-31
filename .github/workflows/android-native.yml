@@ -56,6 +56,28 @@ jobs:
       - name: Compile, lint and run unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 
+      - name: Print complete Android lint report
+        if: always()
+        shell: bash
+        run: |
+          report="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+          if [[ -f "$report" ]]; then
+            cat "$report"
+          else
+            echo "No Android lint text report was generated."
+          fi
+
+      - name: Upload Android lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tikora-android-lint-report
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload debug APK for testing
         uses: actions/upload-artifact@v4
         with:
