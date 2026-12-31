@@ -403,6 +403,35 @@ class TikoraApi(context: Context) {
     }
 
     /** Enforce TIKORA private-account follow requests through the existing security-definer RPC. */
+    suspend fun reportUser(
+        reportedUserId: String,
+        reason: String,
+        details: String = "",
+        source: String = "native_android"
+    ) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val allowedReasons = setOf(
+            "Spam or unwanted messages",
+            "Harassment or bullying",
+            "Hate or abusive content",
+            "Impersonation",
+            "Scam or fraud",
+            "Other safety concern"
+        )
+        require(reason in allowedReasons) { "Choose a valid TIKORA report reason." }
+        require(reportedUserId != session.user.id) { "You cannot report your own account." }
+        require(details.length <= 2000) { "Report details must be 2,000 characters or fewer." }
+        execute(
+            "rest/v1/rpc/submit_tikora_user_report", "POST",
+            payload = JSONObject()
+                .put("p_reported_user_id", reportedUserId)
+                .put("p_reason", reason)
+                .put("p_details", details.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+                .put("p_source", source.take(40)),
+            token = session.accessToken
+        )
+    }
+
     suspend fun requestFollow(creatorId: String): String = withContext(Dispatchers.IO) {
         val session = requireSession()
         val result = executeText(
