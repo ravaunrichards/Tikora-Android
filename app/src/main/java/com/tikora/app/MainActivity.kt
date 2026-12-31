@@ -1567,36 +1567,120 @@ private fun ProfileScreen(state: TikoraUiState, vm: TikoraViewModel) {
     var displayName by rememberSaveable(user?.id) { mutableStateOf(user?.displayName.orEmpty()) }
     var username by rememberSaveable(user?.id) { mutableStateOf(user?.username.orEmpty()) }
     var bio by rememberSaveable(user?.id) { mutableStateOf(user?.bio.orEmpty()) }
+    val context = LocalContext.current
+
+    LaunchedEffect(user?.id) {
+        if (user != null) vm.loadProfilePosts()
+    }
 
     Column(
-        Modifier.fillMaxSize().padding(22.dp),
+        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(10.dp))
         if (!user?.avatarUrl.isNullOrBlank()) {
-            AsyncImage(model = user?.avatarUrl, contentDescription = "Your TIKORA profile photo", modifier = Modifier.size(104.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+            AsyncImage(model = user?.avatarUrl, contentDescription = "Your TIKORA profile photo", modifier = Modifier.size(88.dp).clip(CircleShape), contentScale = ContentScale.Crop)
         } else {
-            Box(Modifier.size(104.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))), contentAlignment = Alignment.Center) {
-                Text(user?.displayName?.take(1)?.uppercase() ?: "T", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.size(88.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))), contentAlignment = Alignment.Center) {
+                Text(user?.displayName?.take(1)?.uppercase() ?: "T", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
             }
         }
-        Text(user?.displayName ?: "Tikora member", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(user?.displayName ?: "Tikora member", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("@" + (user?.username ?: "creator"), color = TikoraCyan)
-        Text(user?.email.orEmpty(), color = Color.LightGray)
-        if (!user?.bio.isNullOrBlank()) Text(user?.bio.orEmpty(), color = Color.White)
-        Button(onClick = {
-            displayName = user?.displayName.orEmpty()
-            username = user?.username.orEmpty()
-            bio = user?.bio.orEmpty()
-            editOpen = true
-        }, modifier = Modifier.fillMaxWidth()) { Text("Edit profile") }
-        OutlinedButton(onClick = vm::signOut, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
-        Text(
-            "Your profile is synchronized with the existing TIKORA account record.",
-            color = Color.Gray,
-            style = MaterialTheme.typography.bodySmall
-        )
+        Text(user?.email.orEmpty(), color = Color.LightGray, fontSize = 12.sp)
+        if (!user?.bio.isNullOrBlank()) {
+            Text(user?.bio.orEmpty(), color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    displayName = user?.displayName.orEmpty()
+                    username = user?.username.orEmpty()
+                    bio = user?.bio.orEmpty()
+                    editOpen = true
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("Edit profile") }
+            OutlinedButton(
+                onClick = vm::signOut,
+                modifier = Modifier.weight(1f)
+            ) { Text("Sign out") }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Posts", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(state.profilePosts.size.toString(), color = Color.LightGray, fontSize = 12.sp)
+        }
+        when {
+            state.profilePostsLoading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = TikoraPink)
+            }
+            state.profilePosts.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(34.dp))
+                    Text("Your TIKORA posts will appear here.", color = Color.Gray)
+                    TextButton(onClick = vm::loadProfilePosts) { Text("Refresh posts", color = TikoraCyan) }
+                }
+            }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                gridItems(state.profilePosts, key = { it.id }) { post ->
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(0.72f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(TikoraPanel)
+                            .clickable {
+                                if (!post.mediaUrl.isNullOrBlank()) {
+                                    val intent = android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        Uri.parse(post.mediaUrl)
+                                    ).apply {
+                                        setDataAndType(Uri.parse(post.mediaUrl), if (post.mediaType == "video") "video/*" else "image/*")
+                                    }
+                                    runCatching { context.startActivity(android.content.Intent.createChooser(intent, "Open TIKORA post")) }
+                                }
+                            }
+                    ) {
+                        if (post.mediaType == "image" && !post.mediaUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = post.mediaUrl,
+                                contentDescription = "TIKORA post photo",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else if (post.mediaType == "video") {
+                            Box(Modifier.fillMaxSize().background(Color(0xFF242840)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.VideoCall, contentDescription = "Video post", tint = TikoraCyan, modifier = Modifier.size(34.dp))
+                            }
+                        } else {
+                            Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
+                                Text(post.body, color = Color.White, maxLines = 5, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
+                            }
+                        }
+                        if (post.mediaType == "video") {
+                            Text(
+                                "▶",
+                                Modifier.align(Alignment.BottomEnd).padding(6.dp),
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (editOpen) {
