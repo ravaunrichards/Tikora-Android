@@ -31,6 +31,9 @@ lint-results*.xml
 *.keystore
 *.p12
 *.pfx
+*.pem
+*.key
+*.der
 signing.properties
 keystore.properties
 
