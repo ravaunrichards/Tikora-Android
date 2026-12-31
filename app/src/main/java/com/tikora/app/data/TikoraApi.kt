@@ -1,6 +1,7 @@
 package com.tikora.app.data
 
 import android.content.Context
+import android.net.Uri
 import com.tikora.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,7 +21,8 @@ import java.util.concurrent.TimeUnit
 
 /** Native access to TIKORA's existing Supabase Auth, PostgREST and Storage services. */
 class TikoraApi(context: Context) {
-    private val store = SessionStore(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val store = SessionStore(appContext)
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -535,9 +537,17 @@ class TikoraApi(context: Context) {
             ),
             token = session.accessToken
         )
-        val all = (0 until sent.length()).mapNotNull { sent.optJSONObject(it)?.toDirectMessage() } +
-            (0 until received.length()).mapNotNull { received.optJSONObject(it)?.toDirectMessage() }
-        all.sortedBy { it.createdAt }
+        val rows = (0 until sent.length()).mapNotNull { sent.optJSONObject(it) } +
+            (0 until received.length()).mapNotNull { received.optJSONObject(it) }
+        val messages = mutableListOf<DirectMessage>()
+        for (row in rows.sortedBy { it.optString("created_at") }) {
+            val message = row.toDirectMessage()
+            val signedUrl = message.mediaPath?.let { path ->
+                runCatching { signedMediaUrl(path, session) }.getOrNull()
+            }
+            messages += message.copy(mediaUrl = signedUrl)
+        }
+        messages
     }
 
     suspend fun sendDirectMessage(peerId: String, body: String): DirectMessage = withContext(Dispatchers.IO) {
@@ -554,6 +564,83 @@ class TikoraApi(context: Context) {
         )
         (rows.optJSONObject(0) ?: throw TikoraApiException("Tikora did not confirm the message.")).toDirectMessage()
     }
+
+    suspend fun sendDirectMessageAttachment(peerId: String, uri: Uri): DirectMessage =
+        withContext(Dispatchers.IO) {
+            val session = requireSession()
+            val mimeType = appContext.contentResolver.getType(uri)?.lowercase()
+                ?: throw TikoraApiException("TIKORA could not identify this attachment type.")
+            val allowedTypes = setOf(
+                "image/jpeg", "image/png", "image/webp", "image/gif",
+                "video/mp4", "video/webm",
+                "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a",
+                "audio/aac", "audio/x-aac", "audio/wav", "audio/x-wav", "audio/wave",
+                "audio/ogg"
+            )
+            require(mimeType in allowedTypes) { "Choose a supported image, video or audio attachment." }
+
+            val temporaryFile = File(appContext.cacheDir, "tikora-dm-${UUID.randomUUID()}.tmp")
+            var uploadedPath: String? = null
+            try {
+                val input = appContext.contentResolver.openInputStream(uri)
+                    ?: throw TikoraApiException("TIKORA could not open this attachment.")
+                input.use { source ->
+                    temporaryFile.outputStream().buffered().use { destination ->
+                        source.copyTo(destination)
+                    }
+                }
+                require(temporaryFile.length() in 1..(25L * 1024L * 1024L)) {
+                    "Attachments must be between 1 byte and 25 MB."
+                }
+
+                val extension = when (mimeType) {
+                    "image/jpeg" -> "jpg"
+                    "image/png" -> "png"
+                    "image/webp" -> "webp"
+                    "image/gif" -> "gif"
+                    "video/mp4" -> "mp4"
+                    "video/webm" -> "webm"
+                    "audio/mpeg", "audio/mp3" -> "mp3"
+                    "audio/mp4", "audio/x-m4a", "audio/m4a" -> "m4a"
+                    "audio/aac", "audio/x-aac" -> "aac"
+                    "audio/wav", "audio/x-wav", "audio/wave" -> "wav"
+                    "audio/ogg" -> "ogg"
+                    else -> "bin"
+                }
+                val path = "messages/${session.user.id}/${UUID.randomUUID()}.$extension"
+                uploadStorageObject(path, temporaryFile, mimeType, session)
+                uploadedPath = path
+
+                val inserted = executeArray(
+                    "rest/v1/dm_messages", "POST",
+                    payload = JSONObject()
+                        .put("sender_id", session.user.id)
+                        .put("recipient_id", peerId)
+                        .put("body", "")
+                        .put("media_path", path)
+                        .put("media_type", mimeType),
+                    token = session.accessToken,
+                    extraHeaders = mapOf("Prefer" to "return=representation")
+                )
+                val row = inserted.optJSONObject(0)
+                    ?: throw TikoraApiException("TIKORA did not confirm the attachment message.")
+                val message = row.toDirectMessage()
+                message.copy(mediaUrl = signedMediaUrl(path, session))
+            } catch (error: Exception) {
+                uploadedPath?.let { path ->
+                    runCatching {
+                        execute(
+                            "storage/v1/object/tikora-media/$path",
+                            "DELETE",
+                            token = session.accessToken
+                        )
+                    }
+                }
+                throw error
+            } finally {
+                temporaryFile.delete()
+            }
+        }
 
     suspend fun publishTextPost(caption: String) = withContext(Dispatchers.IO) {
         val session = requireSession()
