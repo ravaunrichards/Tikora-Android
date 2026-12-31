@@ -627,7 +627,7 @@ class TikoraApi(context: Context) {
             "rest/v1/live_rooms", "GET",
             query = mapOf(
                 "select" to roomColumns,
-                "host_id" to "eq.\${session.user.id}",
+                "host_id" to "eq.${session.user.id}",
                 "status" to "eq.live",
                 "order" to "started_at.desc",
                 "limit" to "1"
@@ -643,7 +643,7 @@ class TikoraApi(context: Context) {
                 "rest/v1/live_rooms", "GET",
                 query = mapOf(
                     "select" to roomColumns,
-                    "host_id" to "eq.\${session.user.id}",
+                    "host_id" to "eq.${session.user.id}",
                     "status" to "eq.scheduled",
                     "order" to "created_at.desc",
                     "limit" to "1"
@@ -654,7 +654,7 @@ class TikoraApi(context: Context) {
         }
 
         if (roomRow == null) {
-            val roomName = "tikora-\${session.user.id.take(8)}-\${UUID.randomUUID().toString().take(8)}"
+            val roomName = "tikora-${session.user.id.take(8)}-${UUID.randomUUID().toString().take(8)}"
             val inserted = executeArray(
                 "rest/v1/live_rooms", "POST",
                 payload = JSONObject()
@@ -712,7 +712,7 @@ class TikoraApi(context: Context) {
                         "rest/v1/live_rooms", "PATCH",
                         query = mapOf(
                             "id" to "eq.$roomId",
-                            "host_id" to "eq.\${session.user.id}",
+                            "host_id" to "eq.${session.user.id}",
                             "status" to "eq.scheduled"
                         ),
                         payload = JSONObject()
@@ -733,7 +733,7 @@ class TikoraApi(context: Context) {
             "rest/v1/live_rooms", "PATCH",
             query = mapOf(
                 "id" to "eq.$roomId",
-                "host_id" to "eq.\${session.user.id}",
+                "host_id" to "eq.${session.user.id}",
                 "status" to "eq.scheduled"
             ),
             payload = JSONObject()
@@ -749,7 +749,7 @@ class TikoraApi(context: Context) {
             query = mapOf(
                 "select" to "id,status",
                 "id" to "eq.$roomId",
-                "host_id" to "eq.\${session.user.id}",
+                "host_id" to "eq.${session.user.id}",
                 "limit" to "1"
             ),
             token = session.accessToken
@@ -765,7 +765,7 @@ class TikoraApi(context: Context) {
             "rest/v1/live_rooms", "PATCH",
             query = mapOf(
                 "id" to "eq.$roomId",
-                "host_id" to "eq.\${session.user.id}",
+                "host_id" to "eq.${session.user.id}",
                 "status" to "eq.live"
             ),
             payload = JSONObject()
@@ -781,7 +781,7 @@ class TikoraApi(context: Context) {
             "rest/v1/live_rooms", "PATCH",
             query = mapOf(
                 "id" to "eq.$roomId",
-                "host_id" to "eq.\${session.user.id}",
+                "host_id" to "eq.${session.user.id}",
                 "status" to "eq.scheduled"
             ),
             payload = JSONObject()
