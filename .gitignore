@@ -1,35 +1,57 @@
-# Gradle files
+# Android Studio / IntelliJ
+.idea/
+*.iml
+out/
+
+# Gradle
 .gradle/
-build/
-.kotlin/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
 
-# Local configuration file (sdk path, etc)
+# Android generated
 local.properties
-
-# Log/OS Files
-*.log
-
-# Android Studio generated files and folders
-captures/
 .externalNativeBuild/
 .cxx/
-*.aab
+captures/
 *.apk
-output-metadata.json
+*.aab
+*.ap_
+*.dex
+*.class
 
-# IntelliJ
-*.iml
-.idea/
-misc.xml
-deploymentTargetDropDown.xml
-render.experimental.xml
-
-# Keystore files
+# Signing material and local secrets
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+signing.properties
+keystore.properties
+secrets.properties
+.env
+.env.*
+!.env.example
+!.env.template
 
-# Google Services (e.g. APIs or Firebase)
+# Kotlin / native build
+.kotlin/
+*.so
+*.o
+*.a
+
+# IDE / OS / temporary
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.swp
+
+# Reports
+**/reports/
+**/test-results/
+**/coverage/
+
+# Firebase project configuration should be managed deliberately, never accidentally committed
 google-services.json
-
-# Android Profiling
-*.hprof
