@@ -29,6 +29,7 @@ data class FeedPost(
     val publishedAt: String?,
     val likesCount: Int,
     val commentsCount: Int,
+    val repostsCount: Int = 0,
     val viewsCount: Int,
     val viewerLiked: Boolean,
     val viewerBookmarked: Boolean,
