@@ -457,6 +457,18 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun publishImage(uri: Uri, caption: String) {
+        viewModelScope.launch {
+            mutableState.update { it.copy(busy = true) }
+            runCatching { api.publishImage(uri, caption) }
+                .onSuccess {
+                    mutableState.update { it.copy(busy = false, notice = "Your photo was published.") }
+                    refreshFeed()
+                }
+                .onFailure { fail(it, busy = false) }
+        }
+    }
+
     fun publishVideo(path: String, caption: String) {
         viewModelScope.launch {
             mutableState.update { it.copy(busy = true) }
@@ -1100,6 +1112,10 @@ private fun CreateScreen(state: TikoraUiState, vm: TikoraViewModel) {
     var caption by rememberSaveable { mutableStateOf("") }
     var cameraOpen by rememberSaveable { mutableStateOf(false) }
     var recordedPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        selectedPhotoUri = uri
+    }
     var showLiveSetup by rememberSaveable { mutableStateOf(false) }
     var liveTitle by rememberSaveable { mutableStateOf("") }
     var liveMode by rememberSaveable { mutableStateOf("camera") }
@@ -1219,6 +1235,26 @@ private fun CreateScreen(state: TikoraUiState, vm: TikoraViewModel) {
             Spacer(Modifier.width(8.dp))
             Text("Open camera")
         }
+        OutlinedButton(
+            onClick = { photoPicker.launch("image/*") },
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) {
+            Icon(Icons.Default.CameraAlt, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Choose photo")
+        }
+        selectedPhotoUri?.let { uri ->
+            AsyncImage(
+                model = uri,
+                contentDescription = "Selected TIKORA photo",
+                modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                    .clip(RoundedCornerShape(14.dp)),
+                contentScale = ContentScale.Crop
+            )
+            TextButton(onClick = { selectedPhotoUri = null }) {
+                Text("Remove selected photo", color = Color(0xFFFF9B9B))
+            }
+        }
         recordedPath?.let {
             Text("Video recorded and ready to publish.", color = TikoraCyan)
         }
@@ -1232,16 +1268,20 @@ private fun CreateScreen(state: TikoraUiState, vm: TikoraViewModel) {
         )
         Button(
             onClick = {
-                if (recordedPath != null) vm.publishVideo(recordedPath!!, caption)
-                else vm.publishText(caption)
+                when {
+                    recordedPath != null -> vm.publishVideo(recordedPath!!, caption)
+                    selectedPhotoUri != null -> vm.publishImage(selectedPhotoUri!!, caption)
+                    else -> vm.publishText(caption)
+                }
                 caption = ""
                 recordedPath = null
+                selectedPhotoUri = null
             },
             enabled = !state.busy && caption.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (state.busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-            else Text(if (recordedPath != null) "Publish video" else "Publish text post")
+            else Text(when { recordedPath != null -> "Publish video"; selectedPhotoUri != null -> "Publish photo"; else -> "Publish text post" })
         }
         Text(
             "TIKORA saves media to its existing private Supabase storage bucket and creates a post through the existing API.",
