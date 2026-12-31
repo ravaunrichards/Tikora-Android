@@ -2,7 +2,6 @@ package com.tikora.app
 
 import android.Manifest
 import android.app.Application
-import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.SystemClock
@@ -11,7 +10,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
@@ -64,13 +61,11 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.tikora.app.data.FeedPost
 import com.tikora.app.data.TikoraApi
-import com.tikora.app.data.TikoraApiException
 import com.tikora.app.data.TikoraComment
 import com.tikora.app.data.TikoraProfile
 import com.tikora.app.data.TikoraSession
 import com.tikora.app.media.TikoraMediaCache
 import io.livekit.android.renderer.TextureViewRenderer
-import com.tikora.app.live.ActiveNativeLive
 import com.tikora.app.live.NativeLiveKitSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
