@@ -59,6 +59,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.tikora.app.data.FeedPost
@@ -67,6 +68,7 @@ import com.tikora.app.data.TikoraApiException
 import com.tikora.app.data.TikoraComment
 import com.tikora.app.data.TikoraProfile
 import com.tikora.app.data.TikoraSession
+import com.tikora.app.media.TikoraMediaCache
 import io.livekit.android.renderer.TextureViewRenderer
 import com.tikora.app.live.ActiveNativeLive
 import com.tikora.app.live.NativeLiveKitSession
@@ -868,7 +870,9 @@ private fun ActionIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 private fun NativeVideoPlayer(url: String, modifier: Modifier = Modifier, isPlaying: Boolean) {
     val context = LocalContext.current
     val player = remember(url) {
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(TikoraMediaCache.dataSourceFactory(context)))
+            .build().apply {
             setMediaItem(MediaItem.fromUri(url))
             repeatMode = ExoPlayer.REPEAT_MODE_ONE
             playWhenReady = isPlaying
