@@ -1,6 +1,7 @@
 package com.tikora.app.media
 
 import android.content.Context
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -14,6 +15,7 @@ import java.io.File
  * Media is stored under this app's private cache directory and evicted
  * least-recently-used when it reaches the configured size limit.
  */
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 object TikoraMediaCache {
     private const val MAX_CACHE_BYTES = 300L * 1024L * 1024L
     @Volatile private var instance: SimpleCache? = null
