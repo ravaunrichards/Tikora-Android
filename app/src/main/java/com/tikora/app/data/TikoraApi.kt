@@ -171,6 +171,19 @@ class TikoraApi(context: Context) {
             }
         }
 
+    suspend fun recordPostView(postId: String, watchMillis: Long, completed: Boolean = false) =
+        withContext(Dispatchers.IO) {
+            val session = requireSession()
+            execute(
+                "rest/v1/rpc/record_tikora_post_view", "POST",
+                payload = JSONObject()
+                    .put("p_post_id", postId)
+                    .put("p_watch_ms", watchMillis.coerceIn(0, 24L * 60L * 60L * 1000L))
+                    .put("p_completed", completed),
+                token = session.accessToken
+            )
+        }
+
     suspend fun togglePostLike(postId: String, currentlyLiked: Boolean) = withContext(Dispatchers.IO) {
         val session = requireSession()
         val query = mapOf("post_id" to "eq.$postId", "user_id" to "eq." + session.user.id)
