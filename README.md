@@ -7,7 +7,7 @@ A dedicated native Android client for the existing TIKORA platform.
 **Package ID:** `com.tikora.app`  
 **Language/UI:** Kotlin + Jetpack Compose  
 **Minimum Android:** API 26  
-**Target Android:** API 36 (compiled against API 37)
+**Target Android:** API 36 (compiled against API 36)
 
 ## Product direction
 
@@ -25,9 +25,9 @@ Only the Supabase URL and public anon/publishable key are included in the client
 
 Requirements:
 - JDK 17
-- Android SDK Platform 37 and Build Tools 37
-- Gradle 9.9.3 (the CI workflow installs it)
-- Android Studio with a compatible AGP 9.6 installation
+- Android SDK Platform 36 and Build Tools 36
+- Gradle 8.13 (the CI workflow installs it)
+- Android Studio with a compatible Android Gradle Plugin 8.13.2 installation
 
 Set local Gradle properties outside version control, for example in `~/.gradle/gradle.properties`:
 
