@@ -19,10 +19,21 @@ jobs:
       TIKORA_SUPABASE_URL: ${{ vars.TIKORA_SUPABASE_URL }}
       TIKORA_SUPABASE_ANON_KEY: ${{ vars.TIKORA_SUPABASE_ANON_KEY }}
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: Checkout source using SHA-256 Git object format
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth_header="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $auth_header"
+          git -c protocol.version=2 fetch --no-tags origin "$GITHUB_REF"
+          git checkout --detach FETCH_HEAD
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            git checkout -B "$GITHUB_REF_NAME" FETCH_HEAD
+          fi
 
       - name: Install JDK 17
         uses: actions/setup-java@v4
