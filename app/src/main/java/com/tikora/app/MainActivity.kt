@@ -102,6 +102,7 @@ data class TikoraUiState(
     val feedLoading: Boolean = false,
     val searching: Boolean = false,
     val creators: List<TikoraProfile> = emptyList(),
+    val searchPosts: List<FeedPost> = emptyList(),
     val inboxPeerId: String = "",
     val messages: List<com.tikora.app.data.DirectMessage> = emptyList(),
     val conversations: List<com.tikora.app.data.ChatSummary> = emptyList(),
@@ -269,14 +270,25 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun searchCreators(query: String) {
         if (query.trim().length < 2) {
-            mutableState.update { it.copy(creators = emptyList()) }
+            mutableState.update { it.copy(creators = emptyList(), searchPosts = emptyList(), searching = false) }
             return
         }
         viewModelScope.launch {
             mutableState.update { it.copy(searching = true) }
-            runCatching { api.searchCreators(query) }
-                .onSuccess { rows -> mutableState.update { it.copy(creators = rows, searching = false) } }
-                .onFailure { fail(it, searching = false) }
+            val creatorsResult = runCatching { api.searchCreators(query) }
+            val postsResult = runCatching { api.searchPosts(query) }
+            if (creatorsResult.isFailure && postsResult.isFailure) {
+                fail(creatorsResult.exceptionOrNull() ?: postsResult.exceptionOrNull() ?: IllegalStateException("Search failed."), searching = false)
+                return@launch
+            }
+            mutableState.update { current ->
+                current.copy(
+                    creators = creatorsResult.getOrDefault(emptyList()),
+                    searchPosts = postsResult.getOrDefault(emptyList()),
+                    searching = false,
+                    notice = if (creatorsResult.isFailure || postsResult.isFailure) "Some discovery results could not be loaded." else current.notice
+                )
+            }
         }
     }
 
@@ -891,42 +903,67 @@ private fun DiscoverScreen(state: TikoraUiState, vm: TikoraViewModel) {
             onValueChange = { query = it; vm.searchCreators(it) },
             modifier = Modifier.fillMaxWidth(),
             leadingIcon = { Icon(Icons.Default.Search, null) },
-            placeholder = { Text("Search creators by username") },
+            placeholder = { Text("Search creators, posts and hashtags") },
             singleLine = true
         )
         if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TikoraPink)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.creators, key = { it.id }) { creator ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TikoraPanel).padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!creator.avatarUrl.isNullOrBlank()) {
-                        AsyncImage(model = creator.avatarUrl, contentDescription = creator.displayName, modifier = Modifier.size(44.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-                    } else {
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))), contentAlignment = Alignment.Center) {
-                            Text(creator.displayName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+            if (state.creators.isNotEmpty()) {
+                item { Text("Creators", color = TikoraCyan, fontWeight = FontWeight.Bold) }
+                items(state.creators, key = { it.id }) { creator ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TikoraPanel).padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!creator.avatarUrl.isNullOrBlank()) {
+                            AsyncImage(model = creator.avatarUrl, contentDescription = creator.displayName, modifier = Modifier.size(44.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                        } else {
+                            Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))), contentAlignment = Alignment.Center) {
+                                Text(creator.displayName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
                         }
-                    }
-                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                        Text(creator.displayName, color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("@" + creator.username, color = Color.LightGray, fontSize = 12.sp)
-                        if (creator.bio.isNotBlank()) {
-                            Text(creator.bio, color = Color.Gray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                            Text(creator.displayName, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("@" + creator.username, color = Color.LightGray, fontSize = 12.sp)
+                            if (creator.bio.isNotBlank()) Text(creator.bio, color = Color.Gray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                    }
-                    when {
-                        creator.followRequested -> {
-                            OutlinedButton(onClick = {}, enabled = false) { Text("Requested") }
-                        }
-                        creator.isFollowing -> {
-                            OutlinedButton(onClick = { vm.unfollowCreator(creator) }) { Text("Following") }
-                        }
-                        else -> {
-                            Button(onClick = { vm.followCreator(creator) }) { Text("Follow") }
+                        when {
+                            creator.followRequested -> OutlinedButton(onClick = {}, enabled = false) { Text("Requested") }
+                            creator.isFollowing -> OutlinedButton(onClick = { vm.unfollowCreator(creator) }) { Text("Following") }
+                            else -> Button(onClick = { vm.followCreator(creator) }) { Text("Follow") }
                         }
                     }
                 }
+            }
+            if (state.searchPosts.isNotEmpty()) {
+                item { Text("Posts and videos", color = TikoraCyan, fontWeight = FontWeight.Bold) }
+                items(state.searchPosts, key = { it.id }) { post ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TikoraPanel).padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!post.mediaUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = post.mediaUrl,
+                                contentDescription = "Post media by @" + post.username,
+                                modifier = Modifier.size(width = 72.dp, height = 94.dp).clip(RoundedCornerShape(10.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Box(Modifier.size(72.dp, 94.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF303449)), contentAlignment = Alignment.Center) {
+                                Text("T", color = TikoraCyan, fontWeight = FontWeight.Black, fontSize = 24.sp)
+                            }
+                        }
+                        Column(Modifier.padding(start = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("@" + post.username, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(post.body, color = Color.LightGray, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text("${post.likesCount} likes  •  ${post.viewsCount} views", color = Color.Gray, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+            if (query.trim().length >= 2 && !state.searching && state.creators.isEmpty() && state.searchPosts.isEmpty()) {
+                item { Text("No matching TIKORA creators or posts were found.", color = Color.Gray) }
             }
         }
     }
