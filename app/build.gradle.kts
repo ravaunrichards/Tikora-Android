@@ -15,7 +15,7 @@ val supabasePublicKey = providers.gradleProperty("TIKORA_SUPABASE_ANON_KEY")
 
 android {
     namespace = "com.tikora.app"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.tikora.app"
         minSdk = 26
