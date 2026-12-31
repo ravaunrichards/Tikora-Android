@@ -279,6 +279,70 @@ class TikoraApi(context: Context) {
         )
     }
 
+    suspend fun searchPosts(query: String): List<FeedPost> = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val searchText = query.trim().removePrefix("#").trim()
+        if (searchText.length < 2) return@withContext emptyList()
+        val rows = executeArray(
+            "rest/v1/rpc/search_tikora_posts", "POST",
+            payload = JSONObject().put("p_query", searchText).put("p_limit", 20),
+            token = session.accessToken
+        )
+        val posts = buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val mediaPath = row.optString("media_path").takeIf { it.isNotBlank() && it != "null" }
+                val mediaUrl = mediaPath?.let { runCatching { signedMediaUrl(it, session) }.getOrNull() }
+                add(
+                    FeedPost(
+                        id = row.optString("post_id"),
+                        authorId = row.optString("author_id"),
+                        username = row.optString("username", "creator"),
+                        displayName = row.optString("display_name", "TIKORA creator"),
+                        avatarUrl = row.optString("avatar_url").takeIf { it.isNotBlank() && it != "null" },
+                        body = row.optString("body"),
+                        topic = row.optString("topic", "Community"),
+                        mediaType = row.optString("media_type").takeIf { it.isNotBlank() && it != "null" },
+                        mediaUrl = mediaUrl,
+                        publishedAt = row.optString("published_at").takeIf { it.isNotBlank() },
+                        likesCount = row.optLong("likes_count").toInt(),
+                        commentsCount = row.optLong("comments_count").toInt(),
+                        repostsCount = row.optLong("reposts_count").toInt(),
+                        viewsCount = row.optLong("views_count").toInt(),
+                        viewerLiked = false,
+                        viewerBookmarked = false,
+                        viewerReposted = false
+                    )
+                )
+            }
+        }
+        if (posts.isEmpty()) return@withContext posts
+        val postIds = posts.map { it.id }.distinct()
+        val filter = "in.(" + postIds.joinToString(",") + ")"
+        suspend fun readViewerAction(table: String): Set<String> {
+            val result = executeArray(
+                "rest/v1/$table", "GET",
+                query = mapOf(
+                    "select" to "post_id",
+                    "user_id" to "eq." + session.user.id,
+                    "post_id" to filter
+                ),
+                token = session.accessToken
+            )
+            return (0 until result.length()).mapNotNull { result.optJSONObject(it)?.optString("post_id") }.toSet()
+        }
+        val liked = readViewerAction("post_likes")
+        val bookmarked = readViewerAction("post_bookmarks")
+        val reposted = readViewerAction("post_reposts")
+        posts.map { post ->
+            post.copy(
+                viewerLiked = post.id in liked,
+                viewerBookmarked = post.id in bookmarked,
+                viewerReposted = post.id in reposted
+            )
+        }
+    }
+
     suspend fun searchCreators(query: String): List<TikoraProfile> = withContext(Dispatchers.IO) {
         val session = requireSession()
         val rows = executeArray(
