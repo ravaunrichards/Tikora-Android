@@ -12,6 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Fetch the triggering branch/ref rather than relying on a commit SHA
+          # that may not yet be advertised by the remote ref.
+          ref: ${{ github.ref }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
