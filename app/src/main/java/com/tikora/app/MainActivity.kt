@@ -131,7 +131,10 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val restored = api.restoreSession()
             mutableState.update { it.copy(restoring = false, session = restored) }
-            if (restored != null) refreshFeed()
+            if (restored != null) {
+                refreshFeed()
+                loadInbox()
+            }
         }
     }
 
@@ -142,6 +145,7 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
                 .onSuccess { session ->
                     mutableState.update { it.copy(session = session, busy = false, notice = "Welcome to TIKORA.") }
                     refreshFeed()
+                    loadInbox()
                 }
                 .onFailure { fail(it) }
         }
@@ -159,7 +163,10 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
                             notice = if (session == null) "Check your email to confirm your TIKORA account." else "Your TIKORA account is ready."
                         )
                     }
-                    if (session != null) refreshFeed()
+                    if (session != null) {
+                        refreshFeed()
+                        loadInbox()
+                    }
                 }
                 .onFailure { fail(it) }
         }
@@ -1279,7 +1286,69 @@ private fun InboxScreen(state: TikoraUiState, vm: TikoraViewModel) {
     var userQuery by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Inbox", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Inbox", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = vm::loadInbox) { Text("Refresh", color = TikoraCyan) }
+        }
+        if (state.conversations.isNotEmpty()) {
+            Text("Recent conversations", color = Color.LightGray, fontWeight = FontWeight.SemiBold)
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(state.conversations, key = { it.peerId }) { chat ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(TikoraPanel)
+                            .clickable {
+                                peerId = chat.peerId
+                                vm.openConversation(chat.peerId)
+                            }.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!chat.avatarUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = chat.avatarUrl,
+                                contentDescription = chat.displayName,
+                                modifier = Modifier.size(42.dp).clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Box(
+                                Modifier.size(42.dp).clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(chat.displayName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Column(Modifier.padding(start = 10.dp).weight(1f)) {
+                            Text(chat.displayName, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(
+                                chat.lastMessage.ifBlank { "Media message" },
+                                color = Color.LightGray,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (chat.unreadCount > 0) {
+                            Text(
+                                chat.unreadCount.coerceAtMost(99).toString(),
+                                Modifier.clip(CircleShape).background(TikoraPink).padding(horizontal = 8.dp, vertical = 4.dp),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
         OutlinedTextField(
             userQuery,
             { userQuery = it; vm.searchCreators(it) },
