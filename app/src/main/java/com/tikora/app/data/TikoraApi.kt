@@ -281,6 +281,28 @@ class TikoraApi(context: Context) {
         )
     }
 
+    suspend fun loadTrendingHashtags(days: Int = 7, limit: Int = 30): List<TrendingHashtag> =
+        withContext(Dispatchers.IO) {
+            val session = requireSession()
+            val rows = executeArray(
+                "rest/v1/rpc/get_tikora_trending_hashtags", "POST",
+                payload = JSONObject()
+                    .put("p_days", days.coerceIn(1, 30))
+                    .put("p_limit", limit.coerceIn(1, 50)),
+                token = session.accessToken
+            )
+            (0 until rows.length()).mapNotNull { index ->
+                rows.optJSONObject(index)?.let { row ->
+                    val tag = row.optString("hashtag").trim().removePrefix("#")
+                    if (tag.isBlank()) null else TrendingHashtag(
+                        hashtag = tag,
+                        postCount = row.optLong("post_count").toInt(),
+                        engagementCount = row.optLong("engagement_count").toInt()
+                    )
+                }
+            }
+        }
+
     suspend fun searchPosts(query: String): List<FeedPost> = withContext(Dispatchers.IO) {
         val session = requireSession()
         val searchText = query.trim().removePrefix("#").trim()
