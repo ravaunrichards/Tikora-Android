@@ -64,7 +64,8 @@ data class DirectMessage(
     val mediaPath: String?,
     val mediaType: String?,
     val createdAt: String,
-    val readAt: String?
+    val readAt: String?,
+    val mediaUrl: String? = null
 )
 
 class TikoraApiException(message: String, val statusCode: Int? = null) : Exception(message)
