@@ -761,6 +761,72 @@ class TikoraApi(context: Context) {
         )
     }
 
+    suspend fun publishImage(uri: Uri, caption: String) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val text = caption.trim()
+        require(text.isNotEmpty() && text.length <= 280) {
+            "A photo caption must contain 1–280 characters."
+        }
+        val mimeType = appContext.contentResolver.getType(uri)?.lowercase()
+            ?: throw TikoraApiException("TIKORA could not identify this photo.")
+        val extension = when (mimeType) {
+            "image/jpeg" -> "jpg"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            else -> throw TikoraApiException("Choose a JPEG, PNG, WebP or GIF image.")
+        }
+        val temporaryFile = File(appContext.cacheDir, "tikora-photo-${UUID.randomUUID()}.tmp")
+        var uploadedPath: String? = null
+        try {
+            var copiedBytes = 0L
+            val input = appContext.contentResolver.openInputStream(uri)
+                ?: throw TikoraApiException("TIKORA could not open this photo.")
+            input.use { source ->
+                temporaryFile.outputStream().buffered().use { destination ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        copiedBytes += count
+                        require(copiedBytes <= 250L * 1024L * 1024L) {
+                            "Photo uploads must be 250 MB or smaller."
+                        }
+                        destination.write(buffer, 0, count)
+                    }
+                }
+            }
+            require(copiedBytes > 0L) { "Choose a non-empty photo." }
+            val path = "posts/${session.user.id}/${UUID.randomUUID()}.$extension"
+            uploadStorageObject(path, temporaryFile, mimeType, session)
+            uploadedPath = path
+            execute(
+                "rest/v1/posts", "POST",
+                payload = JSONObject()
+                    .put("author_id", session.user.id)
+                    .put("body", text)
+                    .put("topic", "Creator")
+                    .put("visibility", "public")
+                    .put("media_path", path)
+                    .put("media_type", "image")
+                    .put("content_format", "photo")
+                    .put("status", "published")
+                    .put("published_at", java.time.Instant.now().toString()),
+                token = session.accessToken,
+                extraHeaders = mapOf("Prefer" to "return=minimal")
+            )
+        } catch (error: Exception) {
+            uploadedPath?.let { path ->
+                runCatching {
+                    execute("storage/v1/object/tikora-media/$path", "DELETE", token = session.accessToken)
+                }
+            }
+            throw error
+        } finally {
+            temporaryFile.delete()
+        }
+    }
+
     suspend fun publishVideo(filePath: String, caption: String, onProgress: (Int) -> Unit = {}) =
         withContext(Dispatchers.IO) {
             val session = requireSession()
