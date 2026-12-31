@@ -1,0 +1,867 @@
+package com.tikora.app
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.VideoCall
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.tikora.app.data.FeedPost
+import com.tikora.app.data.TikoraApi
+import com.tikora.app.data.TikoraApiException
+import com.tikora.app.data.TikoraProfile
+import com.tikora.app.data.TikoraSession
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+
+private val TikoraInk = Color(0xFF080A12)
+private val TikoraPanel = Color(0xFF151927)
+private val TikoraPink = Color(0xFFE94D82)
+private val TikoraCyan = Color(0xFF47D7D2)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(8, 10, 18)
+        window.navigationBarColor = android.graphics.Color.rgb(8, 10, 18)
+        setContent {
+            val factory = remember { TikoraViewModel.Factory(application) }
+            val vm: TikoraViewModel = viewModel(factory = factory)
+            TikoraApp(vm)
+        }
+    }
+}
+
+data class TikoraUiState(
+    val restoring: Boolean = true,
+    val session: TikoraSession? = null,
+    val feed: List<FeedPost> = emptyList(),
+    val feedLoading: Boolean = false,
+    val searching: Boolean = false,
+    val creators: List<TikoraProfile> = emptyList(),
+    val inboxPeerId: String = "",
+    val messages: List<com.tikora.app.data.DirectMessage> = emptyList(),
+    val busy: Boolean = false,
+    val notice: String? = null
+)
+
+class TikoraViewModel(application: Application) : AndroidViewModel(application) {
+    private val api = TikoraApi(application)
+    private val mutableState = MutableStateFlow(TikoraUiState())
+    val state = mutableState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val restored = api.restoreSession()
+            mutableState.update { it.copy(restoring = false, session = restored) }
+            if (restored != null) refreshFeed()
+        }
+    }
+
+    fun signIn(email: String, password: String) {
+        viewModelScope.launch {
+            mutableState.update { it.copy(busy = true, notice = null) }
+            runCatching { api.signIn(email, password) }
+                .onSuccess { session ->
+                    mutableState.update { it.copy(session = session, busy = false, notice = "Welcome to TIKORA.") }
+                    refreshFeed()
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun signUp(email: String, password: String, name: String, username: String, dob: String) {
+        viewModelScope.launch {
+            mutableState.update { it.copy(busy = true, notice = null) }
+            runCatching { api.signUp(email, password, name, username, dob) }
+                .onSuccess { session ->
+                    mutableState.update {
+                        it.copy(
+                            session = session,
+                            busy = false,
+                            notice = if (session == null) "Check your email to confirm your TIKORA account." else "Your TIKORA account is ready."
+                        )
+                    }
+                    if (session != null) refreshFeed()
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun refreshFeed(feed: String = "for_you") {
+        viewModelScope.launch {
+            mutableState.update { it.copy(feedLoading = true, notice = null) }
+            runCatching { api.fetchFeed(feed) }
+                .onSuccess { posts -> mutableState.update { it.copy(feed = posts, feedLoading = false) } }
+                .onFailure { fail(it, feedLoading = false) }
+        }
+    }
+
+    fun like(post: FeedPost) {
+        viewModelScope.launch {
+            runCatching { api.togglePostLike(post.id, post.viewerLiked) }
+                .onSuccess {
+                    mutableState.update { current ->
+                        current.copy(feed = current.feed.map {
+                            if (it.id == post.id) it.copy(
+                                viewerLiked = !post.viewerLiked,
+                                likesCount = (it.likesCount + if (post.viewerLiked) -1 else 1).coerceAtLeast(0)
+                            ) else it
+                        })
+                    }
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun bookmark(post: FeedPost) {
+        viewModelScope.launch {
+            runCatching { api.toggleBookmark(post.id, post.viewerBookmarked) }
+                .onSuccess {
+                    mutableState.update { current ->
+                        current.copy(feed = current.feed.map {
+                            if (it.id == post.id) it.copy(viewerBookmarked = !post.viewerBookmarked) else it
+                        })
+                    }
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun comment(postId: String, text: String, done: () -> Unit) {
+        viewModelScope.launch {
+            runCatching { api.addComment(postId, text) }
+                .onSuccess {
+                    mutableState.update { it.copy(notice = "Comment published.") }
+                    done()
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun searchCreators(query: String) {
+        if (query.trim().length < 2) {
+            mutableState.update { it.copy(creators = emptyList()) }
+            return
+        }
+        viewModelScope.launch {
+            mutableState.update { it.copy(searching = true) }
+            runCatching { api.searchCreators(query) }
+                .onSuccess { rows -> mutableState.update { it.copy(creators = rows, searching = false) } }
+                .onFailure { fail(it, searching = false) }
+        }
+    }
+
+    fun openConversation(peerId: String) {
+        val id = peerId.trim()
+        if (id.isBlank()) return
+        mutableState.update { it.copy(inboxPeerId = id, messages = emptyList()) }
+        viewModelScope.launch {
+            runCatching { api.loadDirectMessages(id) }
+                .onSuccess { messages -> mutableState.update { it.copy(messages = messages) } }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun sendMessage(text: String) {
+        val peerId = mutableState.value.inboxPeerId
+        if (peerId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { api.sendDirectMessage(peerId, text) }
+                .onSuccess { message ->
+                    mutableState.update { it.copy(messages = it.messages + message, notice = "Message sent.") }
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun publishText(text: String) {
+        viewModelScope.launch {
+            mutableState.update { it.copy(busy = true) }
+            runCatching { api.publishTextPost(text) }
+                .onSuccess {
+                    mutableState.update { it.copy(busy = false, notice = "Your post was published.") }
+                    refreshFeed()
+                }
+                .onFailure { fail(it, busy = false) }
+        }
+    }
+
+    fun publishVideo(path: String, caption: String) {
+        viewModelScope.launch {
+            mutableState.update { it.copy(busy = true) }
+            runCatching { api.publishVideo(path, caption) }
+                .onSuccess {
+                    mutableState.update { it.copy(busy = false, notice = "Your video was published.") }
+                    refreshFeed()
+                }
+                .onFailure { fail(it, busy = false) }
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            api.signOut()
+            mutableState.value = TikoraUiState(restoring = false)
+        }
+    }
+
+    fun clearNotice() = mutableState.update { it.copy(notice = null) }
+
+    private fun fail(error: Throwable, feedLoading: Boolean? = null, searching: Boolean? = null, busy: Boolean? = null) {
+        mutableState.update {
+            it.copy(
+                feedLoading = feedLoading ?: it.feedLoading,
+                searching = searching ?: it.searching,
+                busy = busy ?: false,
+                notice = error.message ?: "TIKORA could not complete that action."
+            )
+        }
+    }
+
+    class Factory(private val app: Application) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+            TikoraViewModel(app) as T
+    }
+}
+
+private enum class MainTab(val label: String) {
+    HOME("Home"), DISCOVER("Discover"), CREATE("Create"), INBOX("Inbox"), PROFILE("Profile")
+}
+
+@Composable
+private fun TikoraApp(vm: TikoraViewModel) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    var selectedTab by rememberSaveable { mutableStateOf(MainTab.HOME.name) }
+    val context = LocalContext.current
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = TikoraPink,
+            secondary = TikoraCyan,
+            background = TikoraInk,
+            surface = TikoraPanel
+        )
+    ) {
+        Surface(Modifier.fillMaxSize(), color = TikoraInk) {
+            when {
+                state.restoring -> CenterMessage("TIKORA", "Restoring your secure session…")
+                state.session == null -> SignInScreen(
+                    configured = TikoraApi(context).isConfigured,
+                    busy = state.busy,
+                    notice = state.notice,
+                    onSignIn = vm::signIn,
+                    onSignUp = vm::signUp,
+                    onDismissNotice = vm::clearNotice
+                )
+                else -> Scaffold(
+                    containerColor = TikoraInk,
+                    bottomBar = {
+                        NavigationBar(containerColor = TikoraPanel, contentColor = Color.White) {
+                            MainTab.entries.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = selectedTab == tab.name,
+                                    onClick = { selectedTab = tab.name },
+                                    icon = {
+                                        when (tab) {
+                                            MainTab.HOME -> Icon(Icons.Default.Home, null)
+                                            MainTab.DISCOVER -> Icon(Icons.Default.Search, null)
+                                            MainTab.CREATE -> Icon(Icons.Default.CameraAlt, null)
+                                            MainTab.INBOX -> Icon(Icons.Default.ChatBubble, null)
+                                            MainTab.PROFILE -> Icon(Icons.Default.Person, null)
+                                        }
+                                    },
+                                    label = { Text(tab.label, fontSize = 10.sp) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = TikoraPink,
+                                        selectedTextColor = Color.White,
+                                        indicatorColor = Color(0xFF303044),
+                                        unselectedIconColor = Color.LightGray,
+                                        unselectedTextColor = Color.LightGray
+                                    )
+                                )
+                            }
+                        }
+                    }
+                ) { padding ->
+                    Box(Modifier.fillMaxSize().padding(padding)) {
+                        when (MainTab.valueOf(selectedTab)) {
+                            MainTab.HOME -> HomeFeedScreen(state, vm)
+                            MainTab.DISCOVER -> DiscoverScreen(state, vm)
+                            MainTab.CREATE -> CreateScreen(state, vm)
+                            MainTab.INBOX -> InboxScreen(state, vm)
+                            MainTab.PROFILE -> ProfileScreen(state, vm)
+                        }
+                    }
+                }
+            }
+            state.notice?.let { notice ->
+                AlertDialog(
+                    onDismissRequest = vm::clearNotice,
+                    title = { Text("TIKORA") },
+                    text = { Text(notice) },
+                    confirmButton = { TextButton(onClick = vm::clearNotice) { Text("OK") } },
+                    containerColor = TikoraPanel,
+                    titleContentColor = Color.White,
+                    textContentColor = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CenterMessage(title: String, subtitle: String) {
+    Box(Modifier.fillMaxSize().background(TikoraInk), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            CircularProgressIndicator(color = TikoraPink)
+            Text(subtitle, color = Color.LightGray)
+        }
+    }
+}
+
+@Composable
+private fun SignInScreen(
+    configured: Boolean,
+    busy: Boolean,
+    notice: String?,
+    onSignIn: (String, String) -> Unit,
+    onSignUp: (String, String, String, String, String) -> Unit,
+    onDismissNotice: () -> Unit
+) {
+    var createAccount by rememberSaveable { mutableStateOf(false) }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var displayName by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
+    var dateOfBirth by rememberSaveable { mutableStateOf("") }
+
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF17182D), TikoraInk))), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("TIKORA", fontSize = 38.sp, fontWeight = FontWeight.Black, color = Color.White, letterSpacing = 3.sp)
+            Text("Create. Connect. Go LIVE.", color = TikoraCyan, fontSize = 14.sp)
+            Spacer(Modifier.height(12.dp))
+            if (createAccount) {
+                OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(dateOfBirth, { dateOfBirth = it }, label = { Text("Date of birth (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (!configured) {
+                Text(
+                    "Backend not configured in this build. Set TIKORA_SUPABASE_URL and TIKORA_SUPABASE_ANON_KEY in CI/local Gradle properties.",
+                    color = Color(0xFFFFC36B),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Button(
+                onClick = {
+                    if (createAccount) onSignUp(email, password, displayName, username, dateOfBirth)
+                    else onSignIn(email, password)
+                },
+                enabled = configured && !busy && email.contains("@") && password.length >= 8 &&
+                    (!createAccount || (displayName.isNotBlank() && username.length >= 3 && dateOfBirth.matches(Regex("\\d{4}-\\d{2}-\\d{2}")))),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = TikoraPink)
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                else Text(if (createAccount) "Create account" else "Sign in", color = Color.White)
+            }
+            TextButton(onClick = { createAccount = !createAccount }) {
+                Text(if (createAccount) "Already have an account? Sign in" else "Create a TIKORA account", color = TikoraCyan)
+            }
+            if (!notice.isNullOrBlank()) {
+                Text(notice, color = Color(0xFFFFC36B))
+                TextButton(onClick = onDismissNotice) { Text("Dismiss") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeFeedScreen(state: TikoraUiState, vm: TikoraViewModel) {
+    var feedTab by rememberSaveable { mutableStateOf("for_you") }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { state.feed.size.coerceAtLeast(1) })
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xDD080A12)).padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf("following", "for_you", "friends").forEach { kind ->
+                Text(
+                    text = when (kind) { "for_you" -> "For You"; "following" -> "Following"; else -> "Friends" },
+                    color = if (feedTab == kind) Color.White else Color.Gray,
+                    fontWeight = if (feedTab == kind) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.clickable {
+                        feedTab = kind
+                        vm.refreshFeed(kind)
+                    }.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            when {
+                state.feedLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = TikoraPink)
+                state.feed.isEmpty() -> Column(
+                    Modifier.align(Alignment.Center).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Your feed is ready for its first stories.", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Follow creators and publish videos to build your For You experience.", color = Color.LightGray)
+                    Button(onClick = { vm.refreshFeed(feedTab) }) { Text("Refresh feed") }
+                }
+                else -> VerticalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    key = { index -> state.feed[index].id }
+                ) { page ->
+                    val post = state.feed[page]
+                    FeedPostScreen(
+                        post = post,
+                        onLike = { vm.like(post) },
+                        onBookmark = { vm.bookmark(post) },
+                        onComment = { text -> vm.comment(post.id, text) {} }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedPostScreen(
+    post: FeedPost,
+    onLike: () -> Unit,
+    onBookmark: () -> Unit,
+    onComment: (String) -> Unit
+) {
+    var commentOpen by rememberSaveable(post.id) { mutableStateOf(false) }
+    var commentText by rememberSaveable(post.id) { mutableStateOf("") }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242840), Color(0xFF080A12))))) {
+        if (post.mediaType == "video" && !post.mediaUrl.isNullOrBlank()) {
+            NativeVideoPlayer(post.mediaUrl, Modifier.fillMaxSize())
+        } else if (post.mediaType == "image" && !post.mediaUrl.isNullOrBlank()) {
+            Text("Photo post", Modifier.align(Alignment.Center), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        } else {
+            Column(
+                Modifier.align(Alignment.Center).padding(horizontal = 38.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(post.body, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth(0.78f).padding(start = 16.dp, end = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Text("@" + post.username, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            if (post.body.isNotBlank()) Text(post.body, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text("#" + post.topic.replace(" ", ""), color = Color.White.copy(alpha = .82f), fontSize = 12.sp)
+        }
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 30.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            ActionIcon(if (post.viewerLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, post.likesCount.toString(), onLike, if (post.viewerLiked) TikoraPink else Color.White)
+            ActionIcon(Icons.Default.ChatBubble, post.commentsCount.toString(), { commentOpen = true })
+            ActionIcon(if (post.viewerBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Save", onBookmark)
+        }
+    }
+    if (commentOpen) {
+        AlertDialog(
+            onDismissRequest = { commentOpen = false },
+            title = { Text("Comment on @" + post.username) },
+            text = {
+                OutlinedTextField(
+                    value = commentText,
+                    onValueChange = { if (it.length <= 500) commentText = it },
+                    label = { Text("Write a comment") },
+                    supportingText = { Text(commentText.length.toString() + "/500") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (commentText.isNotBlank()) onComment(commentText)
+                    commentText = ""
+                    commentOpen = false
+                }) { Text("Post") }
+            },
+            dismissButton = { TextButton(onClick = { commentOpen = false }) { Text("Cancel") } },
+            containerColor = TikoraPanel
+        )
+    }
+}
+
+@Composable
+private fun ActionIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, tint: Color = Color.White) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick).padding(4.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(31.dp))
+        Text(label, color = Color.White, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun NativeVideoPlayer(url: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val player = remember(url) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(url))
+            repeatMode = ExoPlayer.REPEAT_MODE_ONE
+            playWhenReady = true
+            prepare()
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                this.player = player
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            }
+        },
+        update = { it.player = player }
+    )
+}
+
+@Composable
+private fun DiscoverScreen(state: TikoraUiState, vm: TikoraViewModel) {
+    var query by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Discover", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it; vm.searchCreators(it) },
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            placeholder = { Text("Search creators by username") },
+            singleLine = true
+        )
+        if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TikoraPink)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.creators, key = { it.id }) { creator ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TikoraPanel).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))), contentAlignment = Alignment.Center) {
+                        Text(creator.displayName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text(creator.displayName, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("@" + creator.username, color = Color.LightGray, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateScreen(state: TikoraUiState, vm: TikoraViewModel) {
+    var caption by rememberSaveable { mutableStateOf("") }
+    var cameraOpen by rememberSaveable { mutableStateOf(false) }
+    var recordedPath by rememberSaveable { mutableStateOf<String?>(null) }
+    if (cameraOpen) {
+        CameraRecordScreen(
+            onClose = { cameraOpen = false },
+            onRecorded = { path -> recordedPath = path; cameraOpen = false }
+        )
+        return
+    }
+    Column(
+        Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(15.dp)
+    ) {
+        Text("Create", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("Native camera capture and publishing", color = Color.LightGray)
+        Button(
+            onClick = { cameraOpen = true },
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = TikoraPink)
+        ) {
+            Icon(Icons.Default.CameraAlt, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Open camera")
+        }
+        recordedPath?.let {
+            Text("Video recorded and ready to publish.", color = TikoraCyan)
+        }
+        OutlinedTextField(
+            value = caption,
+            onValueChange = { if (it.length <= 280) caption = it },
+            label = { Text("Caption or text post") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3,
+            supportingText = { Text(caption.length.toString() + "/280") }
+        )
+        Button(
+            onClick = {
+                if (recordedPath != null) vm.publishVideo(recordedPath!!, caption)
+                else vm.publishText(caption)
+                caption = ""
+                recordedPath = null
+            },
+            enabled = !state.busy && caption.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (state.busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+            else Text(if (recordedPath != null) "Publish video" else "Publish text post")
+        }
+        Text(
+            "TIKORA saves media to its existing private Supabase storage bucket and creates a post through the existing API.",
+            color = Color.Gray,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
+private fun CameraRecordScreen(onClose: () -> Unit, onRecorded: (String) -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var granted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var outputPath by remember { mutableStateOf<String?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        granted = it[Manifest.permission.CAMERA] == true && it[Manifest.permission.RECORD_AUDIO] == true
+    }
+    if (!granted) {
+        LaunchedEffect(Unit) { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Camera and microphone permissions are required to record a TIKORA video.", color = Color.White)
+                Button(onClick = { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }) { Text("Grant permissions") }
+                TextButton(onClick = onClose) { Text("Cancel") }
+            }
+        }
+        return
+    }
+
+    val previewView = remember {
+        androidx.camera.view.PreviewView(context).apply {
+            implementationMode = androidx.camera.view.PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = androidx.camera.view.PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+    var capture by remember { mutableStateOf<androidx.camera.video.VideoCapture<androidx.camera.video.Recorder>?>(null) }
+    var recording by remember { mutableStateOf<androidx.camera.video.Recording?>(null) }
+    var isRecording by remember { mutableStateOf(false) }
+    val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
+
+    DisposableEffect(lifecycleOwner, granted) {
+        val future = androidx.camera.lifecycle.ProcessCameraProvider.getInstance(context)
+        val listener = Runnable {
+            runCatching {
+                val provider = future.get()
+                val preview = androidx.camera.core.Preview.Builder().build().also {
+                    it.surfaceProvider = previewView.surfaceProvider
+                }
+                val recorder = androidx.camera.video.Recorder.Builder()
+                    .setQualitySelector(
+                        androidx.camera.video.QualitySelector.from(
+                            androidx.camera.video.Quality.HD,
+                            androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(androidx.camera.video.Quality.SD)
+                        )
+                    ).build()
+                val videoCapture = androidx.camera.video.VideoCapture.withOutput(recorder)
+                provider.unbindAll()
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA,
+                    preview,
+                    videoCapture
+                )
+                capture = videoCapture
+            }
+        }
+        future.addListener(listener, mainExecutor)
+        onDispose {
+            recording?.stop()
+            runCatching { future.get().unbindAll() }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        Row(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            TextButton(onClick = onClose) { Text("Close", color = Color.White) }
+            Text(if (isRecording) "RECORDING" else "TIKORA CAMERA", color = if (isRecording) TikoraPink else Color.White, fontWeight = FontWeight.Bold)
+        }
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            outputPath?.let { Text("Recording saved. Tap Done to use it.", color = TikoraCyan) }
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isRecording) {
+                    Button(
+                        onClick = { recording?.stop(); recording = null; isRecording = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = TikoraPink)
+                    ) { Text("Stop") }
+                } else {
+                    Button(
+                        onClick = {
+                            val videoCapture = capture ?: return@Button
+                            val file = File(context.cacheDir, "tikora-" + System.currentTimeMillis() + ".mp4")
+                            val options = androidx.camera.video.FileOutputOptions.Builder(file).build()
+                            recording = videoCapture.output.prepareRecording(context, options)
+                                .withAudioEnabled()
+                                .start(mainExecutor) { event ->
+                                    if (event is androidx.camera.video.VideoRecordEvent.Finalize) {
+                                        isRecording = false
+                                        if (!event.hasError()) outputPath = file.absolutePath
+                                    }
+                                }
+                            isRecording = true
+                        },
+                        enabled = capture != null,
+                        colors = ButtonDefaults.buttonColors(containerColor = TikoraPink)
+                    ) { Text("Record") }
+                }
+                if (outputPath != null) {
+                    Button(onClick = { onRecorded(outputPath!!) }) { Text("Done") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InboxScreen(state: TikoraUiState, vm: TikoraViewModel) {
+    var peerId by rememberSaveable { mutableStateOf(state.inboxPeerId) }
+    var message by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Inbox", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("Open a conversation using the recipient's TIKORA account ID.", color = Color.LightGray, fontSize = 12.sp)
+        OutlinedTextField(peerId, { peerId = it }, label = { Text("Recipient account ID") }, modifier = Modifier.fillMaxWidth())
+        Button(onClick = { vm.openConversation(peerId) }, enabled = peerId.isNotBlank()) { Text("Open conversation") }
+        HorizontalDivider(color = Color.DarkGray)
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.messages, key = { it.id }) { item ->
+                val mine = item.senderId == state.session?.user?.id
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                    Text(
+                        item.body,
+                        modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                            .background(if (mine) Color(0xFF4B2A48) else TikoraPanel)
+                            .padding(12.dp),
+                        color = Color.White
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                message,
+                { message = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Message…") },
+                maxLines = 3
+            )
+            IconButton(onClick = { vm.sendMessage(message); message = "" }, enabled = peerId.isNotBlank() && message.isNotBlank()) {
+                Icon(Icons.Default.Send, "Send message", tint = TikoraPink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileScreen(state: TikoraUiState, vm: TikoraViewModel) {
+    val user = state.session?.user
+    Column(
+        Modifier.fillMaxSize().padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Spacer(Modifier.height(28.dp))
+        Box(Modifier.size(104.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TikoraPink, TikoraCyan))), contentAlignment = Alignment.Center) {
+            Text(user?.displayName?.take(1)?.uppercase() ?: "T", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(user?.displayName ?: "Tikora member", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("@" + (user?.username ?: "creator"), color = TikoraCyan)
+        Text(user?.email.orEmpty(), color = Color.LightGray)
+        if (!user?.bio.isNullOrBlank()) Text(user?.bio.orEmpty(), color = Color.White)
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { vm.refreshFeed() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh my feed") }
+        OutlinedButton(onClick = vm::signOut, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
+        Text(
+            "Your Android profile reads from the shared TIKORA profile record. Profile edits and the remaining creator tools will be added to the native feature suite.",
+            color = Color.Gray,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
