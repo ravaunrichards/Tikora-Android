@@ -314,6 +314,190 @@ class TikoraApi(context: Context) {
             }
         }
 
+    /**
+     * Creates or safely rejoins a host LIVE room using TIKORA's current
+     * live_rooms trigger, host membership record and livekit-token Edge Function.
+     * The client never creates provider credentials or signs a LiveKit token.
+     */
+    suspend fun prepareLiveRoom(
+        title: String,
+        mode: String = "camera",
+        audience: String = "public"
+    ): NativeLiveRoomSession = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        require(mode in setOf("camera", "audio_only")) { "Unsupported TIKORA LIVE format." }
+        require(audience in setOf("public", "followers", "private")) { "Choose a valid LIVE audience." }
+        val safeTitle = title.trim().ifBlank { "Live on TIKORA" }.take(120)
+
+        val roomColumns = "id,room_name,title,mode,audience,status,started_at,created_at"
+        val activeRows = executeArray(
+            "rest/v1/live_rooms", "GET",
+            query = mapOf(
+                "select" to roomColumns,
+                "host_id" to "eq.\${session.user.id}",
+                "status" to "eq.live",
+                "order" to "started_at.desc",
+                "limit" to "1"
+            ),
+            token = session.accessToken
+        )
+        var roomRow = activeRows.optJSONObject(0)
+        val alreadyLive = roomRow != null
+        var createdInThisCall = false
+
+        if (roomRow == null) {
+            val scheduledRows = executeArray(
+                "rest/v1/live_rooms", "GET",
+                query = mapOf(
+                    "select" to roomColumns,
+                    "host_id" to "eq.\${session.user.id}",
+                    "status" to "eq.scheduled",
+                    "order" to "created_at.desc",
+                    "limit" to "1"
+                ),
+                token = session.accessToken
+            )
+            roomRow = scheduledRows.optJSONObject(0)
+        }
+
+        if (roomRow == null) {
+            val roomName = "tikora-\${session.user.id.take(8)}-\${UUID.randomUUID().toString().take(8)}"
+            val inserted = executeArray(
+                "rest/v1/live_rooms", "POST",
+                payload = JSONObject()
+                    .put("host_id", session.user.id)
+                    .put("room_name", roomName)
+                    .put("title", safeTitle)
+                    .put("mode", mode)
+                    .put("audience", audience)
+                    .put("status", "scheduled")
+                    .put("started_at", JSONObject.NULL),
+                token = session.accessToken,
+                extraHeaders = mapOf("Prefer" to "return=representation")
+            )
+            roomRow = inserted.optJSONObject(0)
+                ?: throw TikoraApiException("TIKORA did not return the new LIVE room record.")
+            createdInThisCall = true
+        }
+
+        val roomId = roomRow.optString("id")
+        val roomName = roomRow.optString("room_name")
+        if (roomId.isBlank() || roomName.isBlank()) {
+            throw TikoraApiException("TIKORA returned an incomplete LIVE room record.")
+        }
+
+        try {
+            // The Edge Function checks authenticated host membership, creates
+            // the provider room if needed, and signs the short-lived publisher token.
+            val credentials = execute(
+                "functions/v1/livekit-token", "POST",
+                payload = JSONObject()
+                    .put("roomName", roomName)
+                    .put("canPublish", true)
+                    .put("connectionId", UUID.randomUUID().toString()),
+                token = session.accessToken
+            )
+            val url = credentials.optString("url")
+            val token = credentials.optString("token")
+            if (url.isBlank() || token.isBlank()) {
+                throw TikoraApiException("The TIKORA LIVE token service returned incomplete credentials.")
+            }
+            NativeLiveRoomSession(
+                roomId = roomId,
+                roomName = roomName,
+                title = roomRow.optString("title").ifBlank { safeTitle },
+                mode = roomRow.optString("mode").ifBlank { mode },
+                audience = roomRow.optString("audience").ifBlank { audience },
+                liveKitUrl = url,
+                liveKitToken = token,
+                alreadyLive = alreadyLive
+            )
+        } catch (error: Exception) {
+            if (createdInThisCall) {
+                runCatching {
+                    execute(
+                        "rest/v1/live_rooms", "PATCH",
+                        query = mapOf(
+                            "id" to "eq.$roomId",
+                            "host_id" to "eq.\${session.user.id}",
+                            "status" to "eq.scheduled"
+                        ),
+                        payload = JSONObject()
+                            .put("status", "ended")
+                            .put("ended_at", java.time.Instant.now().toString()),
+                        token = session.accessToken
+                    )
+                }
+            }
+            throw error
+        }
+    }
+
+    suspend fun activateLiveRoom(roomId: String) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val activatedAt = java.time.Instant.now().toString()
+        val updated = executeArray(
+            "rest/v1/live_rooms", "PATCH",
+            query = mapOf(
+                "id" to "eq.$roomId",
+                "host_id" to "eq.\${session.user.id}",
+                "status" to "eq.scheduled"
+            ),
+            payload = JSONObject()
+                .put("status", "live")
+                .put("started_at", activatedAt),
+            token = session.accessToken,
+            extraHeaders = mapOf("Prefer" to "return=representation")
+        )
+        if (updated.length() > 0) return@withContext
+
+        val current = executeArray(
+            "rest/v1/live_rooms", "GET",
+            query = mapOf(
+                "select" to "id,status",
+                "id" to "eq.$roomId",
+                "host_id" to "eq.\${session.user.id}",
+                "limit" to "1"
+            ),
+            token = session.accessToken
+        ).optJSONObject(0)
+        if (current?.optString("status") != "live") {
+            throw TikoraApiException("TIKORA could not activate the LIVE room. The room may have been changed by another session.")
+        }
+    }
+
+    suspend fun endLiveRoom(roomId: String) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        execute(
+            "rest/v1/live_rooms", "PATCH",
+            query = mapOf(
+                "id" to "eq.$roomId",
+                "host_id" to "eq.\${session.user.id}",
+                "status" to "eq.live"
+            ),
+            payload = JSONObject()
+                .put("status", "ended")
+                .put("ended_at", java.time.Instant.now().toString()),
+            token = session.accessToken
+        )
+    }
+
+    suspend fun abandonScheduledLiveRoom(roomId: String) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        execute(
+            "rest/v1/live_rooms", "PATCH",
+            query = mapOf(
+                "id" to "eq.$roomId",
+                "host_id" to "eq.\${session.user.id}",
+                "status" to "eq.scheduled"
+            ),
+            payload = JSONObject()
+                .put("status", "ended")
+                .put("ended_at", java.time.Instant.now().toString()),
+            token = session.accessToken
+        )
+    }
+
     private suspend fun fetchProfile(session: TikoraSession): TikoraUser? {
         val rows = executeArray(
             "rest/v1/profiles", "GET",
