@@ -376,6 +376,76 @@ class TikoraApi(context: Context) {
             updated
         }
 
+    suspend fun loadConversations(): List<ChatSummary> = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val userId = session.user.id
+        val rows = executeArray(
+            "rest/v1/dm_messages", "GET",
+            query = mapOf(
+                "select" to "id,sender_id,recipient_id,body,created_at,read_at",
+                "or" to "(sender_id.eq.$userId,recipient_id.eq.$userId)",
+                "order" to "created_at.desc",
+                "limit" to "500"
+            ),
+            token = session.accessToken
+        )
+        val latestByPeer = linkedMapOf<String, JSONObject>()
+        val unreadByPeer = mutableMapOf<String, Int>()
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val sender = row.optString("sender_id")
+            val recipient = row.optString("recipient_id")
+            val peerId = if (sender == userId) recipient else sender
+            if (peerId.isBlank() || peerId == userId) continue
+            latestByPeer.putIfAbsent(peerId, row)
+            if (recipient == userId && row.isNull("read_at")) {
+                unreadByPeer[peerId] = (unreadByPeer[peerId] ?: 0) + 1
+            }
+        }
+        if (latestByPeer.isEmpty()) return@withContext emptyList()
+        val peerIds = latestByPeer.keys.toList()
+        val profiles = executeArray(
+            "rest/v1/profiles", "GET",
+            query = mapOf(
+                "select" to "id,username,display_name,avatar_url",
+                "id" to "in.(" + peerIds.joinToString(",") + ")"
+            ),
+            token = session.accessToken
+        )
+        val profileById = (0 until profiles.length())
+            .mapNotNull { profiles.optJSONObject(it) }
+            .associateBy { it.optString("id") }
+
+        peerIds.mapNotNull { peerId ->
+            val latest = latestByPeer[peerId] ?: return@mapNotNull null
+            val profile = profileById[peerId]
+            ChatSummary(
+                peerId = peerId,
+                username = profile?.optString("username").orEmpty(),
+                displayName = profile?.optString("display_name").orEmpty().ifBlank { "TIKORA member" },
+                avatarUrl = profile?.optString("avatar_url")?.takeIf { it.isNotBlank() && it != "null" },
+                lastMessage = latest.optString("body"),
+                lastMessageAt = latest.optString("created_at"),
+                unreadCount = unreadByPeer[peerId] ?: 0
+            )
+        }
+    }
+
+    suspend fun markConversationRead(peerId: String) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        execute(
+            "rest/v1/dm_messages", "PATCH",
+            query = mapOf(
+                "sender_id" to "eq.$peerId",
+                "recipient_id" to "eq." + session.user.id,
+                "read_at" to "is.null"
+            ),
+            payload = JSONObject().put("read_at", java.time.Instant.now().toString()),
+            token = session.accessToken,
+            extraHeaders = mapOf("Prefer" to "return=minimal")
+        )
+    }
+
     suspend fun loadDirectMessages(peerId: String): List<DirectMessage> = withContext(Dispatchers.IO) {
         val session = requireSession()
         val columns = "id,sender_id,recipient_id,body,media_path,media_type,created_at,read_at"
