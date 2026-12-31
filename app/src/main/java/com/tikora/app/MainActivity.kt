@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -38,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +63,7 @@ import androidx.media3.ui.PlayerView
 import com.tikora.app.data.FeedPost
 import com.tikora.app.data.TikoraApi
 import com.tikora.app.data.TikoraApiException
+import com.tikora.app.data.TikoraComment
 import com.tikora.app.data.TikoraProfile
 import com.tikora.app.data.TikoraSession
 import com.tikora.app.live.ActiveNativeLive
@@ -96,6 +101,9 @@ data class TikoraUiState(
     val creators: List<TikoraProfile> = emptyList(),
     val inboxPeerId: String = "",
     val messages: List<com.tikora.app.data.DirectMessage> = emptyList(),
+    val commentsPostId: String? = null,
+    val comments: List<TikoraComment> = emptyList(),
+    val commentsLoading: Boolean = false,
     val busy: Boolean = false,
     val liveBusy: Boolean = false,
     val liveActive: Boolean = false,
@@ -193,11 +201,49 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun repost(post: FeedPost) {
+        viewModelScope.launch {
+            runCatching { api.toggleRepost(post.id, post.viewerReposted) }
+                .onSuccess {
+                    mutableState.update { current ->
+                        current.copy(feed = current.feed.map {
+                            if (it.id == post.id) it.copy(
+                                viewerReposted = !post.viewerReposted,
+                                repostsCount = (it.repostsCount + if (post.viewerReposted) -1 else 1).coerceAtLeast(0)
+                            ) else it
+                        })
+                    }
+                }
+                .onFailure { fail(it) }
+        }
+    }
+
+    fun loadComments(postId: String) {
+        viewModelScope.launch {
+            mutableState.update { it.copy(commentsPostId = postId, commentsLoading = true, comments = emptyList()) }
+            runCatching { api.loadComments(postId) }
+                .onSuccess { rows ->
+                    mutableState.update { it.copy(commentsPostId = postId, commentsLoading = false, comments = rows) }
+                }
+                .onFailure { error ->
+                    mutableState.update { it.copy(commentsLoading = false, notice = error.message ?: "Comments could not be loaded.") }
+                }
+        }
+    }
+
     fun comment(postId: String, text: String, done: () -> Unit) {
         viewModelScope.launch {
             runCatching { api.addComment(postId, text) }
                 .onSuccess {
-                    mutableState.update { it.copy(notice = "Comment published.") }
+                    mutableState.update { current ->
+                        current.copy(
+                            feed = current.feed.map { if (it.id == postId) it.copy(commentsCount = it.commentsCount + 1) else it },
+                            notice = "Comment published."
+                        )
+                    }
+                    runCatching { api.loadComments(postId) }.onSuccess { rows ->
+                        mutableState.update { current -> current.copy(commentsPostId = postId, comments = rows) }
+                    }
                     done()
                 }
                 .onFailure { fail(it) }
@@ -577,6 +623,7 @@ private fun SignInScreen(
 private fun HomeFeedScreen(state: TikoraUiState, vm: TikoraViewModel) {
     var feedTab by rememberSaveable { mutableStateOf("for_you") }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { state.feed.size.coerceAtLeast(1) })
+    val context = LocalContext.current
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().background(Color(0xDD080A12)).padding(horizontal = 18.dp, vertical = 12.dp),
@@ -615,8 +662,28 @@ private fun HomeFeedScreen(state: TikoraUiState, vm: TikoraViewModel) {
                     val post = state.feed[page]
                     FeedPostScreen(
                         post = post,
+                        isCurrent = page == pagerState.currentPage,
+                        comments = if (state.commentsPostId == post.id) state.comments else emptyList(),
+                        commentsLoading = state.commentsPostId == post.id && state.commentsLoading,
+                        onLoadComments = { vm.loadComments(post.id) },
                         onLike = { vm.like(post) },
                         onBookmark = { vm.bookmark(post) },
+                        onRepost = { vm.repost(post) },
+                        onShare = {
+                            val shareText = buildString {
+                                append("Shared from TIKORA by @")
+                                append(post.username)
+                                if (post.body.isNotBlank()) {
+                                    append("\n")
+                                    append(post.body)
+                                }
+                            }
+                            val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                            }
+                            context.startActivity(android.content.Intent.createChooser(sendIntent, "Share TIKORA post"))
+                        },
                         onComment = { text -> vm.comment(post.id, text) {} }
                     )
                 }
@@ -628,15 +695,24 @@ private fun HomeFeedScreen(state: TikoraUiState, vm: TikoraViewModel) {
 @Composable
 private fun FeedPostScreen(
     post: FeedPost,
+    isCurrent: Boolean,
+    comments: List<TikoraComment>,
+    commentsLoading: Boolean,
+    onLoadComments: () -> Unit,
     onLike: () -> Unit,
     onBookmark: () -> Unit,
+    onRepost: () -> Unit,
+    onShare: () -> Unit,
     onComment: (String) -> Unit
 ) {
     var commentOpen by rememberSaveable(post.id) { mutableStateOf(false) }
     var commentText by rememberSaveable(post.id) { mutableStateOf("") }
+    LaunchedEffect(commentOpen, post.id) {
+        if (commentOpen) onLoadComments()
+    }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242840), Color(0xFF080A12))))) {
         if (post.mediaType == "video" && !post.mediaUrl.isNullOrBlank()) {
-            NativeVideoPlayer(post.mediaUrl, Modifier.fillMaxSize())
+            NativeVideoPlayer(post.mediaUrl, Modifier.fillMaxSize(), isPlaying = isCurrent)
         } else if (post.mediaType == "image" && !post.mediaUrl.isNullOrBlank()) {
             AsyncImage(model = post.mediaUrl, contentDescription = "Photo post by @" + post.username, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
@@ -658,33 +734,53 @@ private fun FeedPostScreen(
         Column(
             Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(17.dp)
         ) {
             ActionIcon(if (post.viewerLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, post.likesCount.toString(), onLike, if (post.viewerLiked) TikoraPink else Color.White)
             ActionIcon(Icons.Default.ChatBubble, post.commentsCount.toString(), { commentOpen = true })
+            ActionIcon(Icons.Default.Repeat, post.repostsCount.toString(), onRepost, if (post.viewerReposted) TikoraCyan else Color.White)
             ActionIcon(if (post.viewerBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Save", onBookmark)
+            ActionIcon(Icons.Default.Share, "Share", onShare)
         }
     }
     if (commentOpen) {
         AlertDialog(
             onDismissRequest = { commentOpen = false },
-            title = { Text("Comment on @" + post.username) },
+            title = { Text("Comments • ${post.commentsCount}") },
             text = {
-                OutlinedTextField(
-                    value = commentText,
-                    onValueChange = { if (it.length <= 500) commentText = it },
-                    label = { Text("Write a comment") },
-                    supportingText = { Text(commentText.length.toString() + "/500") }
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when {
+                        commentsLoading -> Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = TikoraPink)
+                        }
+                        comments.isEmpty() -> Text("No comments yet. Start the conversation.", color = Color.LightGray)
+                        else -> LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(comments, key = { it.id }) { comment ->
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(comment.displayName + "  @" + comment.username, color = TikoraCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(comment.body, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = commentText,
+                        onValueChange = { if (it.length <= 500) commentText = it },
+                        label = { Text("Write a comment") },
+                        supportingText = { Text(commentText.length.toString() + "/500") }
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     if (commentText.isNotBlank()) onComment(commentText)
                     commentText = ""
-                    commentOpen = false
-                }) { Text("Post") }
+                }, enabled = commentText.isNotBlank()) { Text("Post") }
             },
-            dismissButton = { TextButton(onClick = { commentOpen = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { commentOpen = false }) { Text("Close") } },
             containerColor = TikoraPanel
         )
     }
@@ -702,15 +798,19 @@ private fun ActionIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 }
 
 @Composable
-private fun NativeVideoPlayer(url: String, modifier: Modifier = Modifier) {
+private fun NativeVideoPlayer(url: String, modifier: Modifier = Modifier, isPlaying: Boolean) {
     val context = LocalContext.current
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
             repeatMode = ExoPlayer.REPEAT_MODE_ONE
-            playWhenReady = true
+            playWhenReady = isPlaying
             prepare()
         }
+    }
+    LaunchedEffect(player, isPlaying) {
+        player.playWhenReady = isPlaying
+        if (isPlaying) player.play() else player.pause()
     }
     DisposableEffect(player) { onDispose { player.release() } }
     AndroidView(
