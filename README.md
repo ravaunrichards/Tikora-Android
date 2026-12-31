@@ -41,15 +41,15 @@ Or set those two variables in the shell environment.
 Build and test:
 
 ```bash
-gradle --version
-gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+./gradlew --version
+./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
 Debug APK output:
 
 `app/build/outputs/apk/debug/app-debug.apk`
 
-The Gradle distribution is pinned in `gradle/wrapper/gradle-wrapper.properties`. This repository's initial CI uses the installed Gradle distribution; the Gradle wrapper launcher scripts and wrapper JAR are still required for a self-contained `./gradlew` workflow.
+The Gradle wrapper scripts and JAR are checked into this repository, and the distribution is pinned in `gradle/wrapper/gradle-wrapper.properties`. Use `./gradlew` for repeatable local and CI builds.
 
 ## Reference sources
 
@@ -71,10 +71,12 @@ The initial native client foundation includes:
 - Existing TIKORA discovery feed RPC.
 - Native Media3 video playback for signed private media URLs.
 - Existing post likes, bookmarks and comments.
-- Existing creator search RPC.
-- Existing direct-message read/send endpoints.
-- Native CameraX capture and video upload/post creation.
-- A Gradle build and CI workflow.
+- Existing creator and post search RPCs, plus trending-hashtag discovery.
+- User reporting through the existing server-enforced TIKORA report RPC.
+- Existing direct-message read/send endpoints and supported media attachments.
+- Native CameraX video capture, photo-library selection, and photo/video upload and post creation.
+- Native LIVE host setup and LiveKit publishing foundation.
+- A pinned Gradle wrapper and SHA-256-aware CI workflow.
 
 This is an implementation checkpoint, not a declaration of full TikTok-level feature parity or production closure. LIVE, notifications, full creator editing, complete profile management, social graph, all TIKORA modules, Play Billing, signing, end-to-end device validation and remaining referenced workflows require their own implementation and evidence. See `docs/IMPLEMENTATION_STATUS.md`.
 
