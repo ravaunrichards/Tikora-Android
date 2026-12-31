@@ -58,22 +58,24 @@ class NativeLiveKitSession(
                 false
             }
 
+            check(micStarted) { "LiveKit could not publish the microphone track." }
+            if (prepared.mode == "camera") {
+                check(cameraStarted) { "LiveKit could not publish the camera track." }
+            }
+
             if (!prepared.alreadyLive) {
                 api.activateLiveRoom(prepared.roomId)
             }
 
             room = liveRoom
             session = prepared
-            check(micStarted) { "LiveKit could not publish the microphone track." }
-            if (prepared.mode == "camera") {
-                check(cameraStarted) { "LiveKit could not publish the camera track." }
-            }
             microphoneEnabled = micStarted
             cameraEnabled = prepared.mode == "camera" && cameraStarted
 
             return snapshot()
         } catch (error: Exception) {
             liveRoom.disconnect()
+            liveRoom.release()
             if (!prepared.alreadyLive) {
                 runCatching { api.abandonScheduledLiveRoom(prepared.roomId) }
             }
@@ -128,6 +130,7 @@ class NativeLiveKitSession(
             if (current != null) api.endLiveRoom(current.roomId)
         } finally {
             activeRoom?.disconnect()
+            activeRoom?.release()
             room = null
             session = null
             microphoneEnabled = false
@@ -150,6 +153,7 @@ class NativeLiveKitSession(
 
     fun disconnectForLifecycle() {
         room?.disconnect()
+        room?.release()
         room = null
         session = null
         microphoneEnabled = false
