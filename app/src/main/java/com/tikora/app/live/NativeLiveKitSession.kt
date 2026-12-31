@@ -64,9 +64,12 @@ class NativeLiveKitSession(
 
             room = liveRoom
             session = prepared
-            microphoneEnabled = micStarted || liveRoom.localParticipant.isMicrophoneEnabled
-            cameraEnabled = prepared.mode == "camera" &&
-                (cameraStarted || liveRoom.localParticipant.isCameraEnabled)
+            check(micStarted) { "LiveKit could not publish the microphone track." }
+            if (prepared.mode == "camera") {
+                check(cameraStarted) { "LiveKit could not publish the camera track." }
+            }
+            microphoneEnabled = micStarted
+            cameraEnabled = prepared.mode == "camera" && cameraStarted
 
             return snapshot()
         } catch (error: Exception) {
@@ -105,8 +108,8 @@ class NativeLiveKitSession(
     suspend fun setMicrophoneEnabled(enabled: Boolean): Boolean {
         val activeRoom = room ?: throw IllegalStateException("There is no active TIKORA LIVE session.")
         val result = activeRoom.localParticipant.setMicrophoneEnabled(enabled)
-        microphoneEnabled = result || activeRoom.localParticipant.isMicrophoneEnabled
-        return microphoneEnabled
+        microphoneEnabled = result
+        return result
     }
 
     suspend fun setCameraEnabled(enabled: Boolean): Boolean {
@@ -114,8 +117,8 @@ class NativeLiveKitSession(
         val current = session ?: throw IllegalStateException("The active LIVE room metadata is missing.")
         require(current.mode == "camera") { "Camera controls are unavailable in an audio-only LIVE." }
         val result = activeRoom.localParticipant.setCameraEnabled(enabled)
-        cameraEnabled = result || activeRoom.localParticipant.isCameraEnabled
-        return cameraEnabled
+        cameraEnabled = result
+        return result
     }
 
     suspend fun end() {
