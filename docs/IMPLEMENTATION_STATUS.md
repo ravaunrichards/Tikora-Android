@@ -37,6 +37,10 @@
 - View/watch-time reporting through existing `record_tikora_post_view` RPC.
 
 ### Native publishing
+- Front/rear camera switching and pause/resume recording controls.
+- Bounded 300 MB Media3 LRU video cache for native feed playback.
+- Native profile gallery backed by the signed-in user's published TIKORA posts.
+- Direct-message image/video/audio attachments up to 25 MB, streamed to a temporary file with a hard size cap, uploaded under the existing authenticated `messages/{userId}/...` storage path, then cleaned up if message insertion fails.
 - CameraX preview and video recording.
 - Camera and microphone runtime permission requests.
 - Video upload to existing private `tikora-media` bucket and post creation in existing `posts`.
