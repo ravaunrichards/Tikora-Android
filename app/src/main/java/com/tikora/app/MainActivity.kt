@@ -756,6 +756,20 @@ private fun DiscoverScreen(state: TikoraUiState, vm: TikoraViewModel) {
                     Column(Modifier.padding(start = 12.dp).weight(1f)) {
                         Text(creator.displayName, color = Color.White, fontWeight = FontWeight.Bold)
                         Text("@" + creator.username, color = Color.LightGray, fontSize = 12.sp)
+                        if (creator.bio.isNotBlank()) {
+                            Text(creator.bio, color = Color.Gray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    when {
+                        creator.followRequested -> {
+                            OutlinedButton(onClick = {}, enabled = false) { Text("Requested") }
+                        }
+                        creator.isFollowing -> {
+                            OutlinedButton(onClick = { vm.unfollowCreator(creator) }) { Text("Following") }
+                        }
+                        else -> {
+                            Button(onClick = { vm.followCreator(creator) }) { Text("Follow") }
+                        }
                     }
                 }
             }
@@ -1171,6 +1185,11 @@ private fun InboxScreen(state: TikoraUiState, vm: TikoraViewModel) {
 @Composable
 private fun ProfileScreen(state: TikoraUiState, vm: TikoraViewModel) {
     val user = state.session?.user
+    var editOpen by rememberSaveable(user?.id) { mutableStateOf(false) }
+    var displayName by rememberSaveable(user?.id) { mutableStateOf(user?.displayName.orEmpty()) }
+    var username by rememberSaveable(user?.id) { mutableStateOf(user?.username.orEmpty()) }
+    var bio by rememberSaveable(user?.id) { mutableStateOf(user?.bio.orEmpty()) }
+
     Column(
         Modifier.fillMaxSize().padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1188,13 +1207,61 @@ private fun ProfileScreen(state: TikoraUiState, vm: TikoraViewModel) {
         Text("@" + (user?.username ?: "creator"), color = TikoraCyan)
         Text(user?.email.orEmpty(), color = Color.LightGray)
         if (!user?.bio.isNullOrBlank()) Text(user?.bio.orEmpty(), color = Color.White)
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = { vm.refreshFeed() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh my feed") }
+        Button(onClick = {
+            displayName = user?.displayName.orEmpty()
+            username = user?.username.orEmpty()
+            bio = user?.bio.orEmpty()
+            editOpen = true
+        }, modifier = Modifier.fillMaxWidth()) { Text("Edit profile") }
         OutlinedButton(onClick = vm::signOut, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
         Text(
-            "Your Android profile reads from the shared TIKORA profile record. Profile edits and the remaining creator tools will be added to the native feature suite.",
+            "Your profile is synchronized with the existing TIKORA account record.",
             color = Color.Gray,
             style = MaterialTheme.typography.bodySmall
+        )
+    }
+
+    if (editOpen) {
+        AlertDialog(
+            onDismissRequest = { editOpen = false },
+            title = { Text("Edit TIKORA profile") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = displayName,
+                        onValueChange = { if (it.length <= 60) displayName = it },
+                        label = { Text("Display name") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { if (it.length <= 24) username = it },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        prefix = { Text("@") }
+                    )
+                    OutlinedTextField(
+                        value = bio,
+                        onValueChange = { if (it.length <= 160) bio = it },
+                        label = { Text("Biography") },
+                        minLines = 3,
+                        supportingText = { Text("${bio.length}/160") }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.busy && displayName.isNotBlank() && username.length >= 3,
+                    onClick = {
+                        vm.saveProfile(displayName, username, bio)
+                        editOpen = false
+                    }
+                ) { Text(if (state.busy) "Saving…" else "Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editOpen = false }) { Text("Cancel") }
+            },
+            containerColor = TikoraPanel
         )
     }
 }
