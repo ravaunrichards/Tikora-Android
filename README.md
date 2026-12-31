@@ -8,6 +8,10 @@ Native Android application for TIKORA, built with Kotlin and Jetpack Compose.
 
 This repository is the native Android application target. The initial project foundation is being established; this README does not claim feature or production completion.
 
+## Current development
+
+The fuller native implementation is maintained on [`native-android-foundation`](https://github.com/ravaunrichards/Tikora-Android/tree/native-android-foundation) and reviewed in [Draft PR #1](https://github.com/ravaunrichards/Tikora-Android/pull/1). The default branch contains only the initial project shell; do not mistake it for the complete native application.
+
 ## Technology
 
 - Kotlin
