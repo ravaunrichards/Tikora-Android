@@ -75,3 +75,14 @@ data class NativeLiveRoomSession(
     val liveKitToken: String,
     val alreadyLive: Boolean
 )
+
+data class NativeLiveRoomSession(
+    val roomId: String,
+    val roomName: String,
+    val title: String,
+    val mode: String,
+    val audience: String,
+    val liveKitUrl: String,
+    val liveKitToken: String,
+    val alreadyLive: Boolean
+)
