@@ -650,6 +650,49 @@ class TikoraApi(context: Context) {
             }
         }
 
+    suspend fun loadOwnPosts(): List<FeedPost> = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val rows = executeArray(
+            "rest/v1/posts", "GET",
+            query = mapOf(
+                "select" to "id,author_id,body,topic,media_type,media_path,published_at,created_at,status",
+                "author_id" to "eq." + session.user.id,
+                "status" to "eq.published",
+                "order" to "published_at.desc",
+                "limit" to "60"
+            ),
+            token = session.accessToken
+        )
+        val posts = mutableListOf<FeedPost>()
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val mediaPath = row.optString("media_path").takeIf { it.isNotBlank() && it != "null" }
+            val mediaUrl = mediaPath?.let { path ->
+                runCatching { signedMediaUrl(path, session) }.getOrNull()
+            }
+            posts += FeedPost(
+                id = row.optString("id"),
+                authorId = row.optString("author_id"),
+                username = session.user.username,
+                displayName = session.user.displayName,
+                avatarUrl = session.user.avatarUrl,
+                body = row.optString("body"),
+                topic = row.optString("topic", "Creator"),
+                mediaType = row.optString("media_type").takeIf { it.isNotBlank() && it != "null" },
+                mediaUrl = mediaUrl,
+                publishedAt = row.optString("published_at").ifBlank { row.optString("created_at") },
+                likesCount = 0,
+                commentsCount = 0,
+                repostsCount = 0,
+                viewsCount = 0,
+                viewerLiked = false,
+                viewerBookmarked = false,
+                viewerReposted = false
+            )
+        }
+        posts
+    }
+
     suspend fun publishTextPost(caption: String) = withContext(Dispatchers.IO) {
         val session = requireSession()
         require(caption.trim().isNotEmpty() && caption.trim().length <= 280) {
