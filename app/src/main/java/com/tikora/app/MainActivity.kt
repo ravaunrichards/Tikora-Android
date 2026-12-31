@@ -66,6 +66,7 @@ import com.tikora.app.data.TikoraApiException
 import com.tikora.app.data.TikoraComment
 import com.tikora.app.data.TikoraProfile
 import com.tikora.app.data.TikoraSession
+import io.livekit.android.renderer.TextureViewRenderer
 import com.tikora.app.live.ActiveNativeLive
 import com.tikora.app.live.NativeLiveKitSession
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -389,6 +390,12 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
                 }
         }
     }
+
+    fun attachLiveCameraRenderer(renderer: TextureViewRenderer): Boolean =
+        nativeLive.attachLocalCameraRenderer(renderer)
+
+    fun detachLiveCameraRenderer(renderer: TextureViewRenderer) =
+        nativeLive.detachLocalCameraRenderer(renderer)
 
     fun toggleLiveMicrophone() {
         val enabled = !mutableState.value.liveMicrophoneEnabled
@@ -1041,6 +1048,31 @@ private fun LiveControlScreen(state: TikoraUiState, vm: TikoraViewModel) {
     ) {
         Text("TIKORA LIVE", color = TikoraPink, fontSize = 28.sp, fontWeight = FontWeight.Black)
         Text(state.liveTitle.ifBlank { "Live on TIKORA" }, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        if (state.liveMode == "camera") {
+            AndroidView(
+                factory = { context ->
+                    TextureViewRenderer(context).also { renderer ->
+                        vm.attachLiveCameraRenderer(renderer)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(360.dp)
+                    .clip(RoundedCornerShape(18.dp)),
+                update = {},
+                onRelease = { renderer -> vm.detachLiveCameraRenderer(renderer) }
+            )
+        } else {
+            Box(
+                Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp))
+                    .background(TikoraPanel),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.VideoCall, contentDescription = null, tint = TikoraCyan, modifier = Modifier.size(44.dp))
+                    Text("Audio-only LIVE", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Your microphone is publishing to the LIVE room.", color = Color.LightGray, fontSize = 12.sp)
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFE94D82)))
             Text("CONNECTED • ${state.liveMode.replace('_', ' ')} • ${state.liveAudience}", color = TikoraCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
