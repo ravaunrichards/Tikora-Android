@@ -215,7 +215,7 @@ fun NativeSettingsDeviceScreen(onNavigateTab: (String) -> Unit, appLockEnabled: 
                 Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("TIKORA app lock", color = primaryText, fontWeight = FontWeight.Bold)
-                        Text("Require a strong device biometric or secure screen lock whenever TIKORA returns to the foreground.", color = primaryText.copy(alpha = 0.72f), fontSize = 11.sp)
+                        Text("Require a strong biometric whenever TIKORA returns to the foreground; Android 11+ also supports the secure device-credential fallback.", color = primaryText.copy(alpha = 0.72f), fontSize = 11.sp)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(if (appLockEnabled) "App lock enabled" else "App lock disabled", color = primaryText, fontSize = 12.sp)
                             Switch(checked = appLockEnabled, onCheckedChange = onToggleAppLock)
