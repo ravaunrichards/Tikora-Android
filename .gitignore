@@ -1,57 +1,67 @@
-# Android Studio / IntelliJ
-.idea/
-*.iml
-out/
-
-# Gradle
+# Android / Gradle
 .gradle/
+build/
 **/build/
-!gradle/wrapper/gradle-wrapper.jar
-
-# Android generated
+.kotlin/
 local.properties
 .externalNativeBuild/
 .cxx/
 captures/
+*.iml
+.idea/
+*.hprof
+*.log
+
+# Generated packages and metadata
 *.apk
 *.aab
 *.ap_
 *.dex
-*.class
+output-metadata.json
+lint-results*.html
+lint-results*.xml
 
-# Signing material and local secrets
+# Native compiler outputs
+*.so
+*.o
+*.a
+
+# Signing material - never commit production keys or passwords
 *.jks
 *.keystore
 *.p12
 *.pfx
 *.pem
 *.key
+*.der
 signing.properties
 keystore.properties
-secrets.properties
+
+# Local configuration and secrets
 .env
 .env.*
 !.env.example
-!.env.template
+secrets.properties
+google-services.json
+*.firebase.json
 
-# Kotlin / native build
-.kotlin/
-*.so
-*.o
-*.a
-
-# IDE / OS / temporary
+# IDE and operating system
 .vscode/
 .DS_Store
 Thumbs.db
-*.log
-*.tmp
 *.swp
+*.swo
+*.tmp
+*.temp
+*.bak
 
-# Reports
-**/reports/
+# Test output
+reports/
+coverage/
 **/test-results/
-**/coverage/
 
-# Firebase project configuration should be managed deliberately, never accidentally committed
-google-services.json
+# Fastlane generated output
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/
+fastlane/test_output/
