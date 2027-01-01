@@ -106,7 +106,7 @@ class MainActivity : FragmentActivity() {
             val factory = remember { TikoraViewModel.Factory(application) }
             val vm: TikoraViewModel = viewModel(factory = factory)
             Box(Modifier.fillMaxSize()) {
-                TikoraApp(vm, appLockEnabled, ::setAppLockEnabled)
+                TikoraApp(vm, appLockEnabled, ::changeAppLockEnabled)
                 if (appLockEnabled && !appUnlocked) {
                     Box(Modifier.fillMaxSize().background(TikoraInk), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -136,7 +136,7 @@ class MainActivity : FragmentActivity() {
         super.onPause()
     }
 
-    private fun setAppLockEnabled(enabled: Boolean) {
+    private fun changeAppLockEnabled(enabled: Boolean) {
         if (!enabled) {
             securityPreferences.edit().putBoolean("app_lock_enabled", false).apply()
             appLockEnabled = false
