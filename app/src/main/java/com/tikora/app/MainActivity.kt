@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Build
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -153,8 +154,11 @@ class MainActivity : ComponentActivity() {
 
     private fun authenticateForAppLock(onSuccess: () -> Unit, onFailure: (() -> Unit)? = null) {
         if (biometricPromptActive) return
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG
+        }
         if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
             onFailure?.invoke()
             return
