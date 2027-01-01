@@ -9,7 +9,7 @@ The native Jetpack Compose app now has a Settings destination in its bottom navi
 - Composition: opens the existing native Create tab.
 - Accessibility: local font scaling, high-contrast text presentation and larger primary action targets.
 - Battery snapshot: reads Android BatteryManager / battery-change values for remaining charge, power state, Android-reported condition, temperature, voltage and instantaneous current where exposed.
-- Battery history, detailed usage graphs and manufacturer charging diagnostics: opens Android battery settings.
+- Battery history, detailed usage graphs and manufacturer charging diagnostics: opens Android Settings; the user selects Battery. The Android public API does not expose one universal third-party battery-usage-history screen.
 
 ## Android system handoffs
 
