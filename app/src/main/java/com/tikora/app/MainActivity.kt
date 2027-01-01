@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Send
@@ -583,7 +584,7 @@ class TikoraViewModel(application: Application) : AndroidViewModel(application) 
 }
 
 private enum class MainTab(val label: String) {
-    HOME("Home"), DISCOVER("Discover"), CREATE("Create"), INBOX("Inbox"), PROFILE("Profile")
+    HOME("Home"), DISCOVER("Discover"), CREATE("Create"), INBOX("Inbox"), PROFILE("Profile"), SETTINGS("Settings")
 }
 
 @Composable
@@ -626,6 +627,7 @@ private fun TikoraApp(vm: TikoraViewModel) {
                                             MainTab.CREATE -> Icon(Icons.Default.CameraAlt, null)
                                             MainTab.INBOX -> Icon(Icons.Default.ChatBubble, null)
                                             MainTab.PROFILE -> Icon(Icons.Default.Person, null)
+                                            MainTab.SETTINGS -> Icon(Icons.Default.Settings, null)
                                         }
                                     },
                                     label = { Text(tab.label, fontSize = 10.sp) },
@@ -648,6 +650,7 @@ private fun TikoraApp(vm: TikoraViewModel) {
                             MainTab.CREATE -> CreateScreen(state, vm)
                             MainTab.INBOX -> InboxScreen(state, vm)
                             MainTab.PROFILE -> ProfileScreen(state, vm)
+                            MainTab.SETTINGS -> NativeSettingsDeviceScreen(onNavigateTab = { tab -> selectedTab = tab })
                         }
                     }
                 }
