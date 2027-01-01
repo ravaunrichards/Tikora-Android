@@ -31,8 +31,8 @@ These destinations are owned by Android, the manufacturer or the carrier. Some a
 ## Clearly unavailable in this native app
 
 - Apple iCloud / CloudKit (Apple-only service).
-- Native TIKORA Family groups, guardianship and supervised family accounts.
-- TIKORA remote locate, ring or lost-device mode.
+- Native TIKORA Family management is not implemented in this standalone Compose client; the web Settings & Device Hub has the invitation-based Family group workflow.
+- Native TIKORA remote locate, ring or lost-device mode is not implemented; the web app offers an opt-in registry and one-time location record, not remote device control.
 - Native Legacy Contact management.
 - Native Wallet/payment-method and marketplace shipping screens.
 - Native file browser.
