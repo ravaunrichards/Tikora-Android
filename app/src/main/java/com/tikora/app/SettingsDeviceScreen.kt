@@ -187,7 +187,7 @@ private val nativeSettingsGroups = listOf(
 )
 
 @Composable
-fun NativeSettingsDeviceScreen(onNavigateTab: (String) -> Unit) {
+fun NativeSettingsDeviceScreen(onNavigateTab: (String) -> Unit, appLockEnabled: Boolean, onToggleAppLock: (Boolean) -> Unit) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("tikora_native_accessibility", Context.MODE_PRIVATE) }
     var fontScale by remember { mutableStateOf(preferences.getFloat("font_scale", 1f)) }
@@ -209,6 +209,19 @@ fun NativeSettingsDeviceScreen(onNavigateTab: (String) -> Unit) {
                     Text("TIKORA SETTINGS", color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text("Settings & Device Hub", color = primaryText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("Account, accessibility and your phone's genuine system controls.", color = primaryText.copy(alpha = 0.72f), fontSize = 12.sp)
+                }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("TIKORA app lock", color = primaryText, fontWeight = FontWeight.Bold)
+                        Text("Require a strong device biometric or secure screen lock whenever TIKORA returns to the foreground.", color = primaryText.copy(alpha = 0.72f), fontSize = 11.sp)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(if (appLockEnabled) "App lock enabled" else "App lock disabled", color = primaryText, fontSize = 12.sp)
+                            Switch(checked = appLockEnabled, onCheckedChange = onToggleAppLock)
+                        }
+                        Text("This protects the TIKORA app only. It does not change your device passcode, biometric enrollment or operating-system lock screen.", color = primaryText.copy(alpha = 0.72f), fontSize = 10.sp)
+                    }
                 }
             }
             item {
