@@ -80,10 +80,13 @@ private fun openNativeSystemSettings(context: Context, action: String) {
         else -> Intent(Settings.ACTION_SETTINGS)
     }
     try {
-        val resolved = if (intent.resolveActivity(context.packageManager) != null) intent else Intent(Settings.ACTION_SETTINGS)
-        context.startActivity(resolved.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: Exception) {
-        Toast.makeText(context, "Android could not open that settings screen on this device.", Toast.LENGTH_LONG).show()
+        try {
+            context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Android could not open that settings screen on this device.", Toast.LENGTH_LONG).show()
+        }
     }
 }
 
@@ -190,7 +193,7 @@ fun NativeSettingsDeviceScreen(onNavigateTab: (String) -> Unit) {
     var largeTouchTargets by remember { mutableStateOf(preferences.getBoolean("large_touch_targets", false)) }
     var battery by remember { mutableStateOf(readNativeBatterySnapshot(context)) }
     val density = LocalDensity.current
-    val scaledDensity = remember(density, fontScale) { density.copy(fontScale = density.fontScale * fontScale) }
+    val scaledDensity = remember(density, fontScale) { androidx.compose.ui.unit.Density(density.density, density.fontScale * fontScale) }
 
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
         val primaryText = if (highContrast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
