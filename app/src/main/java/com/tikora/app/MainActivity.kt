@@ -105,14 +105,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             val factory = remember { TikoraViewModel.Factory(application) }
             val vm: TikoraViewModel = viewModel(factory = factory)
-            TikoraApp(vm, appLockEnabled, ::setAppLockEnabled)
-            if (appLockEnabled && !appUnlocked) {
-                Box(Modifier.fillMaxSize().background(TikoraInk), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text("TIKORA IS LOCKED", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text("Authenticate with your device biometric or secure screen lock to continue.", color = Color.LightGray)
-                        Button(onClick = { authenticateForAppLock(onSuccess = { appUnlocked = true }) }) {
-                            Text("Unlock TIKORA")
+            Box(Modifier.fillMaxSize()) {
+                TikoraApp(vm, appLockEnabled, ::setAppLockEnabled)
+                if (appLockEnabled && !appUnlocked) {
+                    Box(Modifier.fillMaxSize().background(TikoraInk), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Text("TIKORA IS LOCKED", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "Authenticate with a strong biometric or secure device credential to continue."
+                                else "Authenticate with your strong device biometric to continue.",
+                                color = Color.LightGray
+                            )
+                            Button(onClick = { authenticateForAppLock(onSuccess = { appUnlocked = true }) }) {
+                                Text("Unlock TIKORA")
+                            }
                         }
                     }
                 }
@@ -164,7 +170,7 @@ class MainActivity : ComponentActivity() {
         }
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock TIKORA")
-            .setSubtitle("Use your device biometric or secure screen lock")
+            .setSubtitle(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "Use your strong biometric or secure device credential" else "Use your strong device biometric")
             .setAllowedAuthenticators(authenticators)
             .build()
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
