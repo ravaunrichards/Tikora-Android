@@ -7,7 +7,7 @@ import android.os.Bundle
 import android.os.Build
 import android.net.Uri
 import android.os.SystemClock
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import android.widget.Toast
@@ -90,7 +90,7 @@ private val TikoraPanel = Color(0xFF151927)
 private val TikoraPink = Color(0xFFE94D82)
 private val TikoraCyan = Color(0xFF47D7D2)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val securityPreferences by lazy { getSharedPreferences("tikora_native_security", MODE_PRIVATE) }
     private var appLockEnabled by mutableStateOf(false)
     private var appUnlocked by mutableStateOf(true)
