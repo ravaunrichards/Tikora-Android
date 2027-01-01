@@ -650,7 +650,7 @@ private fun TikoraApp(vm: TikoraViewModel) {
                             MainTab.CREATE -> CreateScreen(state, vm)
                             MainTab.INBOX -> InboxScreen(state, vm)
                             MainTab.PROFILE -> ProfileScreen(state, vm)
-                            MainTab.SETTINGS -> NativeSettingsDeviceScreen(onNavigateTab = { tab -> MainTab.values().firstOrNull { it.name == tab }?.let { selectedTab = it } })
+                            MainTab.SETTINGS -> NativeSettingsDeviceScreen(onNavigateTab = { tab -> selectedTab = tab })
                         }
                     }
                 }
