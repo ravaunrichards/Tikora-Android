@@ -4,6 +4,8 @@ The native Jetpack Compose app now has a Settings destination in its bottom navi
 
 ## Available in this native client
 
+- TIKORA app lock: optional foreground lock using AndroidX BiometricPrompt with strong biometrics and, on Android 11/API 30 or later, the secure device credential fallback. The app locks again when it leaves the foreground. It does not modify the operating-system passcode or biometric enrollment.
+
 - Personal information: opens the existing TIKORA profile editor.
 - Search: opens the existing Discover tab.
 - Composition: opens the existing native Create tab.
