@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, native-android-foundation]
   pull_request:
-    branches: [main]
+    branches: [main, native-android-foundation]
   workflow_dispatch:
 
 permissions:
