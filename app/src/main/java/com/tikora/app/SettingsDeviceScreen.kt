@@ -160,7 +160,8 @@ private val nativeSettingsGroups = listOf(
     )),
     NativeSettingsGroup("Accessibility", "In-app preferences are saved on this device. System services remain under Android.", listOf(
         NativeSettingsItem("Vision", "Adjust TIKORA font scaling and high contrast."),
-        NativeSettingsItem("Physical and motor", "Increase TIKORA touch targets and reduce motion."),
+        NativeSettingsItem("Physical and motor", "Increase TIKORA touch targets for easier one-hand operation."),
+        NativeSettingsItem("Reduce motion", "Open Android accessibility settings for system motion and animation preferences.", systemAction = "accessibility"),
         NativeSettingsItem("Hearing", "Open Android caption and hearing accessibility settings.", systemAction = "captioning"),
         NativeSettingsItem("Speech", "Open Android accessibility services for speech and voice access.", systemAction = "accessibility"),
         NativeSettingsItem("Accessories", "Open Bluetooth and connected accessory settings.", systemAction = "accessories"),
@@ -187,7 +188,6 @@ fun NativeSettingsDeviceScreen(onNavigateTab: (String) -> Unit) {
     var fontScale by remember { mutableStateOf(preferences.getFloat("font_scale", 1f)) }
     var highContrast by remember { mutableStateOf(preferences.getBoolean("high_contrast", false)) }
     var largeTouchTargets by remember { mutableStateOf(preferences.getBoolean("large_touch_targets", false)) }
-    var reduceMotion by remember { mutableStateOf(preferences.getBoolean("reduce_motion", false)) }
     var battery by remember { mutableStateOf(readNativeBatterySnapshot(context)) }
     val density = LocalDensity.current
     val scaledDensity = remember(density, fontScale) { density.copy(fontScale = density.fontScale * fontScale) }
@@ -268,13 +268,6 @@ fun NativeSettingsDeviceScreen(onNavigateTab: (String) -> Unit) {
                                 Switch(checked = largeTouchTargets, onCheckedChange = {
                                     largeTouchTargets = it
                                     preferences.edit().putBoolean("large_touch_targets", it).apply()
-                                })
-                            }
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Reduce motion", color = primaryText, fontSize = 12.sp)
-                                Switch(checked = reduceMotion, onCheckedChange = {
-                                    reduceMotion = it
-                                    preferences.edit().putBoolean("reduce_motion", it).apply()
                                 })
                             }
                             Text("Text size", color = primaryText, fontSize = 12.sp)
