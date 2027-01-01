@@ -7,6 +7,10 @@ import android.os.Bundle
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -87,15 +91,94 @@ private val TikoraPink = Color(0xFFE94D82)
 private val TikoraCyan = Color(0xFF47D7D2)
 
 class MainActivity : ComponentActivity() {
+    private val securityPreferences by lazy { getSharedPreferences("tikora_native_security", MODE_PRIVATE) }
+    private var appLockEnabled by mutableStateOf(false)
+    private var appUnlocked by mutableStateOf(true)
+    private var biometricPromptActive = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appLockEnabled = securityPreferences.getBoolean("app_lock_enabled", false)
+        appUnlocked = !appLockEnabled
         window.statusBarColor = android.graphics.Color.rgb(8, 10, 18)
         window.navigationBarColor = android.graphics.Color.rgb(8, 10, 18)
         setContent {
             val factory = remember { TikoraViewModel.Factory(application) }
             val vm: TikoraViewModel = viewModel(factory = factory)
-            TikoraApp(vm)
+            TikoraApp(vm, appLockEnabled, ::setAppLockEnabled)
+            if (appLockEnabled && !appUnlocked) {
+                Box(Modifier.fillMaxSize().background(TikoraInk), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text("TIKORA IS LOCKED", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("Authenticate with your device biometric or secure screen lock to continue.", color = Color.LightGray)
+                        Button(onClick = { authenticateForAppLock(onSuccess = { appUnlocked = true }) }) {
+                            Text("Unlock TIKORA")
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (appLockEnabled && !appUnlocked) authenticateForAppLock(onSuccess = { appUnlocked = true })
+    }
+
+    override fun onPause() {
+        if (appLockEnabled) appUnlocked = false
+        super.onPause()
+    }
+
+    private fun setAppLockEnabled(enabled: Boolean) {
+        if (!enabled) {
+            securityPreferences.edit().putBoolean("app_lock_enabled", false).apply()
+            appLockEnabled = false
+            appUnlocked = true
+            Toast.makeText(this, "TIKORA app lock disabled.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        authenticateForAppLock(
+            onSuccess = {
+                securityPreferences.edit().putBoolean("app_lock_enabled", true).apply()
+                appLockEnabled = true
+                appUnlocked = true
+                Toast.makeText(this, "TIKORA app lock enabled.", Toast.LENGTH_SHORT).show()
+            },
+            onFailure = {
+                Toast.makeText(this, "Set up a strong biometric or secure screen lock on this device before enabling TIKORA app lock.", Toast.LENGTH_LONG).show()
+            },
+        )
+    }
+
+    private fun authenticateForAppLock(onSuccess: () -> Unit, onFailure: (() -> Unit)? = null) {
+        if (biometricPromptActive) return
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            onFailure?.invoke()
+            return
+        }
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock TIKORA")
+            .setSubtitle("Use your device biometric or secure screen lock")
+            .setAllowedAuthenticators(authenticators)
+            .build()
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                biometricPromptActive = false
+                onSuccess()
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                biometricPromptActive = false
+                onFailure?.invoke()
+            }
+            override fun onAuthenticationFailed() {
+                // Keep the app locked; BiometricPrompt allows another attempt.
+            }
+        })
+        biometricPromptActive = true
+        prompt.authenticate(promptInfo)
     }
 }
 
@@ -588,7 +671,7 @@ private enum class MainTab(val label: String) {
 }
 
 @Composable
-private fun TikoraApp(vm: TikoraViewModel) {
+private fun TikoraApp(vm: TikoraViewModel, appLockEnabled: Boolean, onToggleAppLock: (Boolean) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.HOME.name) }
     val context = LocalContext.current
@@ -650,7 +733,7 @@ private fun TikoraApp(vm: TikoraViewModel) {
                             MainTab.CREATE -> CreateScreen(state, vm)
                             MainTab.INBOX -> InboxScreen(state, vm)
                             MainTab.PROFILE -> ProfileScreen(state, vm)
-                            MainTab.SETTINGS -> NativeSettingsDeviceScreen(onNavigateTab = { tab -> selectedTab = tab })
+                            MainTab.SETTINGS -> NativeSettingsDeviceScreen(onNavigateTab = { tab -> selectedTab = tab }, appLockEnabled = appLockEnabled, onToggleAppLock = onToggleAppLock)
                         }
                     }
                 }
