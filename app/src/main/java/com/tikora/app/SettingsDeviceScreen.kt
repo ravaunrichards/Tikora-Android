@@ -64,7 +64,9 @@ private fun openNativeSystemSettings(context: Context, action: String) {
         "mobile_network" -> Intent("android.settings.APN_SETTINGS")
         "sim_pin", "security" -> Intent("android.settings.SECURITY_SETTINGS")
         "esim" -> Intent("android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS")
-        "battery", "battery_usage" -> Intent("android.settings.BATTERY_SAVER_SETTINGS")
+        "battery", "battery_usage" -> Intent(Settings.ACTION_SETTINGS)
+        "home" -> Intent("android.settings.HOME_SETTINGS")
+        "search" -> Intent("android.settings.SEARCH_SETTINGS")
         "wifi" -> Intent("android.settings.WIFI_SETTINGS")
         "bluetooth" -> Intent("android.settings.BLUETOOTH_SETTINGS")
         "hotspot" -> Intent("android.settings.TETHER_SETTINGS")
@@ -158,7 +160,7 @@ private val nativeSettingsGroups = listOf(
         NativeSettingsItem("Add eSIM", "Open eSIM profile management where Android, device and carrier support it.", systemAction = "esim"),
     )),
     NativeSettingsGroup("Battery and charging", "Only current values exposed by Android are displayed. Detailed history remains in device settings.", listOf(
-        NativeSettingsItem("Battery usage and graphs", "Open Android battery and power usage settings.", systemAction = "battery_usage"),
+        NativeSettingsItem("Battery usage and graphs", "Open device Settings, then select Battery for manufacturer-specific usage graphs.", systemAction = "battery_usage"),
         NativeSettingsItem("Battery health and charging", "Review current battery status and manufacturer charging settings.", systemAction = "battery"),
     )),
     NativeSettingsGroup("Accessibility", "In-app preferences are saved on this device. System services remain under Android.", listOf(
@@ -174,7 +176,7 @@ private val nativeSettingsGroups = listOf(
         NativeSettingsItem("Composition", "Open TIKORA's native publishing and capture screen.", destinationTab = "CREATE"),
         NativeSettingsItem("Display and brightness", "Open Android system display and brightness controls.", systemAction = "display"),
         NativeSettingsItem("Fonts", "Adjust TIKORA in-app text scaling."),
-        NativeSettingsItem("Home screen and app library", "Manage Android home screen and app drawer using launcher settings.", systemAction = "apps"),
+        NativeSettingsItem("Home screen and app library", "Choose the Android Home app where supported; launcher app-library layout remains launcher-controlled.", systemAction = "home"),
         NativeSettingsItem("Search", "Open TIKORA discovery and search.", destinationTab = "DISCOVER"),
         NativeSettingsItem("Focus", "Open Android Do Not Disturb and focus settings.", systemAction = "focus"),
         NativeSettingsItem("Headphone safety", "Open sound and headphone controls where available.", systemAction = "headphone_safety"),
@@ -230,7 +232,7 @@ fun NativeSettingsDeviceScreen(onNavigateTab: (String) -> Unit) {
                             Text("Current: " + (battery?.currentMilliamps?.let { it.toString() + " mA" } ?: "Unavailable"), color = primaryText)
                         }
                         Text("Android's condition flag is not a battery wear/lifespan percentage. Detailed usage graphs and charging-health diagnostics vary by device.", color = primaryText.copy(alpha = 0.72f), fontSize = 10.sp)
-                        OutlinedButton(onClick = { openNativeSystemSettings(context, "battery_usage") }) { Text("Open battery and power settings") }
+                        OutlinedButton(onClick = { openNativeSystemSettings(context, "battery_usage") }) { Text("Open device Settings for Battery") }
                     }
                 }
             }
